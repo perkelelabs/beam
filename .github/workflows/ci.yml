@@ -1,0 +1,59 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+      - name: Build and run iOS unit tests
+        run: |
+          UDID="$(xcrun simctl list devices available --json | python3 -I -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          candidates = []
+          for runtime, items in devices.items():
+              if ".iOS-" not in runtime:
+                  continue
+              ver = tuple(int(p) for p in runtime.rsplit(".iOS-", 1)[1].split("-"))
+              for d in items:
+                  if d.get("isAvailable") is False:
+                      continue
+                  if d["name"].startswith("iPhone"):
+                      candidates.append((ver, d["name"], d["udid"]))
+          if not candidates:
+              sys.exit("No available iPhone simulator found")
+          best = max(candidates)
+          print(best[2])
+          ')"
+          echo "Using simulator $UDID"
+          xcodebuild \
+            -project ios/Beam.xcodeproj \
+            -scheme Beam \
+            -destination "id=$UDID" \
+            -derivedDataPath ios/build \
+            CODE_SIGNING_ALLOWED=NO \
+            test

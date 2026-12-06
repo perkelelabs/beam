@@ -1,0 +1,11 @@
+// Signing for a device: set your Apple Developer team ID in Local.xcconfig
+// beside this file (not checked in; see ios/README.md). Simulator builds need none.
+DEVELOPMENT_TEAM =
+
+// Bundle ID, display name, and App Group shared between Beam and BeamShare.
+// Override in Local.xcconfig if installing multiple builds side by side.
+BEAM_BUNDLE_ID = com.perkelelabs.beam
+BEAM_DISPLAY_NAME = Beam
+BEAM_APP_GROUP = group.$(BEAM_BUNDLE_ID)
+
+#include? "Local.xcconfig"

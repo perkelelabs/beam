@@ -1,0 +1,14 @@
+[Unit]
+Description=Beam - Fast photo, file, and text receiver over Tailscale
+After=graphical-session.target network-online.target
+PartOf=graphical-session.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/beam daemon
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

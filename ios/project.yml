@@ -1,0 +1,132 @@
+# Xcode project definition for Beam iOS app and Share Extension.
+# Generate Beam.xcodeproj (not checked in) with: xcodegen generate
+name: Beam
+options:
+  bundleIdPrefix: com.perkelelabs
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+  developmentLanguage: en
+configFiles:
+  Debug: Config/Beam.xcconfig
+  Release: Config/Beam.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+    GCC_TREAT_WARNINGS_AS_ERRORS: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    DEAD_CODE_STRIPPING: YES
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  Beam:
+    type: application
+    platform: iOS
+    sources:
+      - Beam
+      - Shared
+    dependencies:
+      - target: BeamShare
+        embed: true
+    entitlements:
+      path: Beam/Beam.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - $(BEAM_APP_GROUP)
+    info:
+      path: Beam/Info.plist
+      properties:
+        CFBundleDisplayName: $(BEAM_DISPLAY_NAME)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        BeamAppGroupIdentifier: $(BEAM_APP_GROUP)
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        ITSAppUsesNonExemptEncryption: false
+        NSCameraUsageDescription: Scans the QR code printed by beam setup to pair your Linux host.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        CFBundleURLTypes:
+          - CFBundleURLName: com.perkelelabs.beam.pair
+            CFBundleURLSchemes:
+              - beam
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(BEAM_BUNDLE_ID)
+        PRODUCT_NAME: Beam
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: Beam/Beam.entitlements
+  BeamShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - BeamShare
+      - Shared
+    entitlements:
+      path: BeamShare/BeamShare.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - $(BEAM_APP_GROUP)
+    info:
+      path: BeamShare/Info.plist
+      properties:
+        CFBundleDisplayName: $(BEAM_DISPLAY_NAME)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        BeamAppGroupIdentifier: $(BEAM_APP_GROUP)
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsAttachmentsWithMaxCount: 100
+              NSExtensionActivationSupportsImageWithMaxCount: 100
+              NSExtensionActivationSupportsMovieWithMaxCount: 20
+              NSExtensionActivationSupportsFileWithMaxCount: 100
+              NSExtensionActivationSupportsWebURLWithMaxCount: 10
+              NSExtensionActivationSupportsWebPageWithMaxCount: 10
+              NSExtensionActivationSupportsText: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(BEAM_BUNDLE_ID).share
+        PRODUCT_NAME: BeamShare
+        TARGETED_DEVICE_FAMILY: "1"
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: BeamShare/BeamShare.entitlements
+  BeamTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - BeamTests
+    dependencies:
+      - target: Beam
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(BEAM_BUNDLE_ID).tests
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_STYLE: Automatic
+schemes:
+  Beam:
+    build:
+      targets:
+        Beam: all
+        BeamShare: all
+        BeamTests: [test]
+    test:
+      targets:
+        - BeamTests
+      gatherCoverageData: false

@@ -1,0 +1,19 @@
+[package]
+name = "beam"
+version = "0.1.0"
+edition = "2024"
+description = "Fast AirDrop-style photo, file, and text beaming between iPhone and Linux over Tailscale"
+license = "MIT"
+repository = "https://github.com/perkelelabs/beam"
+publish = false
+
+[[bin]]
+name = "beam"
+path = "src/main.rs"
+
+[dependencies]
+
+[profile.release]
+lto = "thin"
+strip = true
+opt-level = "s"
