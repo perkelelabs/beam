@@ -45,7 +45,7 @@ final class BeamClientTests: XCTestCase {
         return BeamClient(configuration: cfg)
     }
 
-    private func makeResponse(url: URL, status: Int) -> HTTPURLResponse {
+    private static func makeResponse(url: URL, status: Int) -> HTTPURLResponse {
         HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil)!
     }
 
@@ -60,7 +60,7 @@ final class BeamClientTests: XCTestCase {
             let json = """
             {"ok":true,"host":"workbox","port":8771,"url":"https://workbox.ts.net:8771","token":"autotok999","beam_url":"https://workbox.ts.net:8771/beam/autotok999","save_dir":"/home/alice/Downloads","recent_count":0,"outbox_count":0}
             """
-            return (self.makeResponse(url: request.url!, status: 200), Data(json.utf8))
+            return (Self.makeResponse(url: request.url!, status: 200), Data(json.utf8))
         }
 
         let client = makeClient()
@@ -86,7 +86,7 @@ final class BeamClientTests: XCTestCase {
             XCTAssertEqual(request.value(forHTTPHeaderField: "X-Filename"), "my%20photo.jpg")
             XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "image/jpeg")
             let body = #"{"ok":true,"count":1,"files":[{"filename":"my photo.jpg","size":4,"kind":"photo"}]}"#
-            return (self.makeResponse(url: request.url!, status: 200), Data(body.utf8))
+            return (Self.makeResponse(url: request.url!, status: 200), Data(body.utf8))
         }
 
         let client = makeClient()
@@ -115,7 +115,7 @@ final class BeamClientTests: XCTestCase {
             let ct = request.value(forHTTPHeaderField: "Content-Type") ?? ""
             XCTAssertTrue(ct.hasPrefix("multipart/form-data; boundary="))
             let body = #"{"ok":true,"count":2,"files":[{"filename":"1.png","size":3,"kind":"photo"},{"filename":"2.png","size":3,"kind":"photo"}]}"#
-            return (self.makeResponse(url: request.url!, status: 200), Data(body.utf8))
+            return (Self.makeResponse(url: request.url!, status: 200), Data(body.utf8))
         }
 
         let client = makeClient()
@@ -135,7 +135,7 @@ final class BeamClientTests: XCTestCase {
         let client = makeClient()
 
         MockURLProtocol.setHandler { request in
-            (self.makeResponse(url: request.url!, status: 401), Data(#"{"error":"unauthorized"}"#.utf8))
+            (Self.makeResponse(url: request.url!, status: 401), Data(#"{"error":"unauthorized"}"#.utf8))
         }
         do {
             _ = try await client.sendText("https://example.com", to: target)
@@ -145,7 +145,7 @@ final class BeamClientTests: XCTestCase {
         }
 
         MockURLProtocol.setHandler { request in
-            (self.makeResponse(url: request.url!, status: 403), Data(#"{"error":"forbidden"}"#.utf8))
+            (Self.makeResponse(url: request.url!, status: 403), Data(#"{"error":"forbidden"}"#.utf8))
         }
         do {
             _ = try await client.sendText("https://example.com", to: target)

@@ -57,6 +57,7 @@ enum SharedItemLoader {
         .image
     ]
 
+    @MainActor
     static func load(from extensionItems: [NSExtensionItem]) async -> StagedShareBatch {
         let stagingDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("beam-stage-\(UUID().uuidString)", isDirectory: true)
@@ -97,6 +98,7 @@ enum SharedItemLoader {
         return StagedShareBatch(stagingDir: stagingDir, files: files, texts: texts)
     }
 
+    @MainActor
     private static func resolveFileProvider(
         _ provider: NSItemProvider,
         stagingDir: URL,
@@ -184,6 +186,7 @@ enum SharedItemLoader {
         return nil
     }
 
+    @MainActor
     private static func resolveTextProvider(_ provider: NSItemProvider) async -> String? {
         // 5. Web URL.
         if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
@@ -202,6 +205,7 @@ enum SharedItemLoader {
         return nil
     }
 
+    @MainActor
     private static func preferredTypeIdentifier(from provider: NSItemProvider, conformingTo base: UTType) -> String? {
         for id in provider.registeredTypeIdentifiers {
             if let ut = UTType(id), ut != .data && ut != .content && ut != .item && ut.conforms(to: base) {
@@ -211,6 +215,7 @@ enum SharedItemLoader {
         return nil
     }
 
+    @MainActor
     private static func loadFileRepresentation(
         from provider: NSItemProvider,
         typeIdentifier: String,
@@ -251,6 +256,7 @@ enum SharedItemLoader {
         }
     }
 
+    @MainActor
     private static func loadFileURLItemFallback(
         from provider: NSItemProvider,
         stagingDir: URL,
@@ -292,6 +298,7 @@ enum SharedItemLoader {
         }
     }
 
+    @MainActor
     private static func loadUIImageOrDataFallback(
         from provider: NSItemProvider,
         typeIdentifier: String,
@@ -366,6 +373,7 @@ enum SharedItemLoader {
         }
     }
 
+    @MainActor
     private static func loadObjectURL(from provider: NSItemProvider) async -> URL? {
         await withCheckedContinuation { continuation in
             provider.loadItem(forTypeIdentifier: UTType.url.identifier, options: nil) { item, _ in
@@ -385,6 +393,7 @@ enum SharedItemLoader {
         }
     }
 
+    @MainActor
     private static func loadObjectString(from provider: NSItemProvider) async -> String? {
         await withCheckedContinuation { continuation in
             provider.loadItem(forTypeIdentifier: UTType.plainText.identifier, options: nil) { item, _ in
