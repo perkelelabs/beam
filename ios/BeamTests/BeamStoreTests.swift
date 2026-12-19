@@ -4,22 +4,16 @@ import XCTest
 
 @MainActor
 final class BeamStoreTests: XCTestCase {
-    private var suiteName = ""
-    private var defaults: UserDefaults!
-
-    override func setUp() {
-        super.setUp()
-        suiteName = "com.perkelelabs.beam.tests.\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: suiteName)!
-    }
-
-    override func tearDown() {
-        defaults.removePersistentDomain(forName: suiteName)
-        defaults = nil
-        super.tearDown()
+    private func makeTempDefaults() -> (UserDefaults, () -> Void) {
+        let suiteName = "com.perkelelabs.beam.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        return (defaults, { defaults.removePersistentDomain(forName: suiteName) })
     }
 
     func testUpsertDeduplicatesByBaseURLAndPersistsDefault() {
+        let (defaults, cleanup) = makeTempDefaults()
+        defer { cleanup() }
+
         let store = BeamStore(userDefaults: defaults)
         XCTAssertTrue(store.targets.isEmpty)
         XCTAssertTrue(store.autoSendInShareSheet)
@@ -41,6 +35,9 @@ final class BeamStoreTests: XCTestCase {
     }
 
     func testRemoveDefaultFallsBackToRemainingTarget() {
+        let (defaults, cleanup) = makeTempDefaults()
+        defer { cleanup() }
+
         let store = BeamStore(userDefaults: defaults)
         let a = store.upsert(BeamTarget(name: "a", baseURL: URL(string: "https://a.ts.net:8771")!, token: "t1"))
         let b = store.upsert(BeamTarget(name: "b", baseURL: URL(string: "https://b.ts.net:8771")!, token: "t2"))
