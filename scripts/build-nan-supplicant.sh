@@ -3,36 +3,48 @@ set -euo pipefail
 
 # Builds upstream wpa_supplicant + wpa_cli with Wi-Fi Aware (CONFIG_NAN,
 # CONFIG_NAN_USD, CONFIG_PASN) and a small BEAM_NAN_WIPHY bootstrap patch
-# inside a Fedora 45 Podman container using a named cache volume so no
-# compilers or dev headers touch the host.
+# inside a Fedora 45 Podman container using a cached builder image and named
+# cache volume so no compilers or dev headers touch the host.
 
 VOL="beam-nan-build"
 OUT_DIR="${HOME}/.local/lib/beam"
 BASE_IMAGE="${BEAM_NAN_BASE_IMAGE:-registry.fedoraproject.org/fedora:45}"
+BUILDER_IMAGE="localhost/beam-nan-builder:f45"
 HOSTAP_REF="${HOSTAP_REF:-main}"
+HOSTAP_UPDATE="${HOSTAP_UPDATE:-0}"
 
 podman volume exists "$VOL" || podman volume create "$VOL" >/dev/null
 mkdir -p "$OUT_DIR"
+
+if ! podman image exists "$BUILDER_IMAGE"; then
+    echo "==> Building cached Podman builder image (${BUILDER_IMAGE})..."
+    podman build -t "$BUILDER_IMAGE" -f - . <<EOF
+FROM ${BASE_IMAGE}
+RUN dnf install -y --setopt=install_weak_deps=False \
+    gcc make git python3 pkgconf-pkg-config libnl3-devel openssl-devel dbus-devel readline-devel \
+    && dnf clean all
+EOF
+fi
 
 echo "==> Building NAN-enabled wpa_supplicant (${HOSTAP_REF}) inside Podman..."
 podman run --rm \
     -v "${VOL}:/work" \
     -v "${OUT_DIR}:/out:Z" \
     -e "HOSTAP_REF=${HOSTAP_REF}" \
-    "$BASE_IMAGE" \
+    -e "HOSTAP_UPDATE=${HOSTAP_UPDATE}" \
+    "$BUILDER_IMAGE" \
     bash -euo pipefail -c '
-        dnf install -y --setopt=install_weak_deps=False \
-            gcc make git python3 pkgconf-pkg-config libnl3-devel openssl-devel dbus-devel readline-devel >/dev/null
-
         if [ ! -d /work/hostap/.git ]; then
             git clone --depth 1 --branch "$HOSTAP_REF" https://git.w1.fi/hostap.git/ /work/hostap
-        else
+        elif [ "$HOSTAP_UPDATE" = "1" ]; then
             git -C /work/hostap fetch --depth 1 origin "$HOSTAP_REF"
             git -C /work/hostap checkout --force FETCH_HEAD
-            git -C /work/hostap checkout -- .
         fi
 
-        python3 - <<PY
+        # Only re-patch if BEAM_NAN_WIPHY is not already present (preserves incremental .o cache).
+        if ! grep -q "BEAM_NAN_WIPHY" /work/hostap/src/drivers/driver_nl80211.c; then
+            git -C /work/hostap checkout -- wpa_supplicant/main.c src/drivers/driver_nl80211.c
+            python3 - <<PY
 from pathlib import Path
 
 # 1. wpa_supplicant/main.c: mark primary interface as nan_mgmt when BEAM_NAN_WIPHY is set.
@@ -60,7 +72,7 @@ patch_drv = """#ifdef CONFIG_NAN
 \t\tif (beam_wiphy && beam_wiphy[0]) {
 \t\t\tunsigned int wiphy_idx = (unsigned int) strtoul(beam_wiphy, NULL, 0);
 \t\t\tstruct nl_msg *nan_msg;
-\t\t\tstruct wdev_info wi;
+\t\t\tstruct wiphy_idx_data wi;
 \t\t\tint nan_ret;
 
 \t\t\tunsetenv("BEAM_NAN_WIPHY");
@@ -84,7 +96,7 @@ patch_drv = """#ifdef CONFIG_NAN
 \t\t\t\treturn -1;
 \t\t\t}
 \t\t\tnan_ret = send_and_recv(drv, drv->global->nl_nan, nan_msg,
-\t\t\t\t\t\tnl80211_wdev_handler, &wi, NULL, NULL, NULL);
+\t\t\t\t\t\tnetdev_info_handler, &wi, NULL, NULL, NULL);
 \t\t\tif (nan_ret || !wi.wdev_id_set) {
 \t\t\t\twpa_printf(MSG_ERROR,
 \t\t\t\t\t   "nl80211: BEAM_NAN_WIPHY=%u failed to create NAN interface %s: %d (%s)",
@@ -110,6 +122,7 @@ assert needle_drv in drv_src, "driver_nl80211.c needle not found"
 drv_path.write_text(drv_src.replace(needle_drv, patch_drv, 1))
 print("Applied BEAM_NAN_WIPHY patch cleanly.")
 PY
+        fi
 
         cd /work/hostap/wpa_supplicant
         cp defconfig .config
