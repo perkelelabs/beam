@@ -8,7 +8,7 @@ set -euo pipefail
 VOL="beam-nan-build"
 OUT_DIR="${HOME}/.local/lib/beam"
 BASE_IMAGE="${BEAM_NAN_BASE_IMAGE:-registry.fedoraproject.org/fedora:45}"
-HOSTAP_REF="${HOSTAP_REF:-master}"
+HOSTAP_REF="${HOSTAP_REF:-main}"
 
 podman volume exists "$VOL" || podman volume create "$VOL" >/dev/null
 mkdir -p "$OUT_DIR"
@@ -24,7 +24,7 @@ podman run --rm \
             gcc make git pkgconf-pkg-config libnl3-devel openssl-devel dbus-devel readline-devel >/dev/null
 
         if [ ! -d /work/hostap/.git ]; then
-            git clone --depth 1 --branch "$HOSTAP_REF" https://w1.fi/hostap.git /work/hostap
+            git clone --depth 1 --branch "$HOSTAP_REF" https://git.w1.fi/hostap.git/ /work/hostap
         else
             git -C /work/hostap fetch --depth 1 origin "$HOSTAP_REF"
             git -C /work/hostap checkout --force FETCH_HEAD
