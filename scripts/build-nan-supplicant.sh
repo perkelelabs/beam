@@ -124,6 +124,37 @@ print("Applied BEAM_NAN_WIPHY patch cleanly.")
 PY
         fi
 
+        # Degrade gracefully when the kernel lacks NL80211_EXT_FEATURE_SECURE_NAN
+        # and nl80211_key_allowed() rejects NEW_KEY on NL80211_IFTYPE_NAN.
+        if ! grep -q "BEAM_NAN_IGTK_FALLBACK" /work/hostap/src/nan/nan.c; then
+            git -C /work/hostap checkout -- src/nan/nan.c
+            python3 - <<PY
+from pathlib import Path
+
+nan_path = Path("/work/hostap/src/nan/nan.c")
+nan_src = nan_path.read_text()
+needle_nan = """\tif (nan_gen_igtk(nan) < 0 || nan_gen_bigtk(nan) < 0) {
+\t\tnan_stop(nan);
+\t\treturn -1;
+\t}"""
+patch_nan = """\tif (nan_gen_igtk(nan) < 0 || nan_gen_bigtk(nan) < 0) {
+\t\t/* BEAM_NAN_IGTK_FALLBACK: drivers without NL80211_EXT_FEATURE_SECURE_NAN
+\t\t * reject NEW_KEY on NL80211_IFTYPE_NAN; continue without IGTK/BIGTK.
+\t\t */
+\t\twpa_printf(MSG_INFO,
+\t\t\t   "NAN: Group key setup rejected by kernel; continuing without IGTK/BIGTK");
+\t\tnan->cfg->security_capab &= ~NAN_CS_INFO_CAPA_GTK_SUPP_MASK;
+\t\tnan->igtk.igtk_len = 0;
+\t\tnan->igtk_id = 0;
+\t\tnan->bigtk.bigtk_len = 0;
+\t\tnan->bigtk_id = 0;
+\t}"""
+assert needle_nan in nan_src, "nan.c needle not found"
+nan_path.write_text(nan_src.replace(needle_nan, patch_nan, 1))
+print("Applied BEAM_NAN_IGTK_FALLBACK patch cleanly.")
+PY
+        fi
+
         cd /work/hostap/wpa_supplicant
         cp defconfig .config
 
@@ -150,11 +181,13 @@ PY
         set_opt CONFIG_LIBNL32 y
 
         make -j"$(nproc)" wpa_supplicant wpa_cli
-        install -m 755 wpa_supplicant /out/beam-wpa-supplicant
-        install -m 755 wpa_cli /out/beam-wpa-cli
+        install -m 755 wpa_supplicant /out/.beam-wpa-supplicant.new
+        mv -f /out/.beam-wpa-supplicant.new /out/beam-wpa-supplicant
+        install -m 755 wpa_cli /out/.beam-wpa-cli.new
+        mv -f /out/.beam-wpa-cli.new /out/beam-wpa-cli
     '
 
 echo "==> Installed:"
 ls -lh "${OUT_DIR}/beam-wpa-supplicant" "${OUT_DIR}/beam-wpa-cli"
-echo "==> Verifying BEAM_NAN_WIPHY and NAN symbols:"
-strings "${OUT_DIR}/beam-wpa-supplicant" | grep -E '^(BEAM_NAN_WIPHY|NAN_START|NAN_PUBLISH)$' | sort -u || true
+echo "==> Verifying BEAM_NAN_WIPHY, NAN, and IGTK fallback symbols:"
+strings "${OUT_DIR}/beam-wpa-supplicant" | grep -E '^(BEAM_NAN_WIPHY|NAN_START|NAN_PUBLISH)$|continuing without IGTK/BIGTK' | sort -u || true
