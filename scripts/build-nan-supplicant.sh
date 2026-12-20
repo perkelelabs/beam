@@ -2,8 +2,9 @@
 set -euo pipefail
 
 # Builds upstream wpa_supplicant + wpa_cli with Wi-Fi Aware (CONFIG_NAN,
-# CONFIG_NAN_USD, CONFIG_PASN) inside a Fedora 45 Podman container using a
-# named cache volume so no compilers or dev headers touch the host.
+# CONFIG_NAN_USD, CONFIG_PASN) and a small BEAM_NAN_WIPHY bootstrap patch
+# inside a Fedora 45 Podman container using a named cache volume so no
+# compilers or dev headers touch the host.
 
 VOL="beam-nan-build"
 OUT_DIR="${HOME}/.local/lib/beam"
@@ -21,14 +22,94 @@ podman run --rm \
     "$BASE_IMAGE" \
     bash -euo pipefail -c '
         dnf install -y --setopt=install_weak_deps=False \
-            gcc make git pkgconf-pkg-config libnl3-devel openssl-devel dbus-devel readline-devel >/dev/null
+            gcc make git python3 pkgconf-pkg-config libnl3-devel openssl-devel dbus-devel readline-devel >/dev/null
 
         if [ ! -d /work/hostap/.git ]; then
             git clone --depth 1 --branch "$HOSTAP_REF" https://git.w1.fi/hostap.git/ /work/hostap
         else
             git -C /work/hostap fetch --depth 1 origin "$HOSTAP_REF"
             git -C /work/hostap checkout --force FETCH_HEAD
+            git -C /work/hostap checkout -- .
         fi
+
+        python3 - <<PY
+from pathlib import Path
+
+# 1. wpa_supplicant/main.c: mark primary interface as nan_mgmt when BEAM_NAN_WIPHY is set.
+main_path = Path("/work/hostap/wpa_supplicant/main.c")
+main_src = main_path.read_text()
+needle_main = "\tiface_count = 1;\n"
+patch_main = """\tiface_count = 1;
+#ifdef CONFIG_NAN
+\tif (getenv("BEAM_NAN_WIPHY"))
+\t\tifaces[0].nan_mgmt = true;
+#endif /* CONFIG_NAN */
+"""
+assert needle_main in main_src, "main.c needle not found"
+main_path.write_text(main_src.replace(needle_main, patch_main, 1))
+
+# 2. src/drivers/driver_nl80211.c: create NL80211_IFTYPE_NAN wdev directly on BEAM_NAN_WIPHY
+#    using a dedicated nl_nan socket with NL80211_ATTR_IFACE_SOCKET_OWNER.
+drv_path = Path("/work/hostap/src/drivers/driver_nl80211.c")
+drv_src = drv_path.read_text()
+needle_drv = "\tbss->ifindex = if_nametoindex(bss->ifname);\n"
+patch_drv = """#ifdef CONFIG_NAN
+\tif (first && !drv->global->if_add_wdevid_set) {
+\t\tconst char *beam_wiphy = getenv("BEAM_NAN_WIPHY");
+
+\t\tif (beam_wiphy && beam_wiphy[0]) {
+\t\t\tunsigned int wiphy_idx = (unsigned int) strtoul(beam_wiphy, NULL, 0);
+\t\t\tstruct nl_msg *nan_msg;
+\t\t\tstruct wdev_info wi;
+\t\t\tint nan_ret;
+
+\t\t\tunsetenv("BEAM_NAN_WIPHY");
+\t\t\tos_memset(&wi, 0, sizeof(wi));
+\t\t\tif (drv->global->nl_nan) {
+\t\t\t\twpa_printf(MSG_ERROR, "nl80211: nl_nan socket already in use");
+\t\t\t\treturn -1;
+\t\t\t}
+\t\t\tdrv->global->nl_nan = nl_create_handle(drv->global->nl_cb, "nan");
+\t\t\tif (!drv->global->nl_nan)
+\t\t\t\treturn -1;
+\t\t\tnan_msg = nlmsg_alloc();
+\t\t\tif (!nan_msg ||
+\t\t\t    !nl80211_cmd(drv, nan_msg, 0, NL80211_CMD_NEW_INTERFACE) ||
+\t\t\t    nla_put_u32(nan_msg, NL80211_ATTR_WIPHY, wiphy_idx) ||
+\t\t\t    nla_put_string(nan_msg, NL80211_ATTR_IFNAME, bss->ifname) ||
+\t\t\t    nla_put_u32(nan_msg, NL80211_ATTR_IFTYPE, NL80211_IFTYPE_NAN) ||
+\t\t\t    nla_put_flag(nan_msg, NL80211_ATTR_IFACE_SOCKET_OWNER)) {
+\t\t\t\tnlmsg_free(nan_msg);
+\t\t\t\tnl_destroy_handles(&drv->global->nl_nan);
+\t\t\t\treturn -1;
+\t\t\t}
+\t\t\tnan_ret = send_and_recv(drv, drv->global->nl_nan, nan_msg,
+\t\t\t\t\t\tnl80211_wdev_handler, &wi, NULL, NULL, NULL);
+\t\t\tif (nan_ret || !wi.wdev_id_set) {
+\t\t\t\twpa_printf(MSG_ERROR,
+\t\t\t\t\t   "nl80211: BEAM_NAN_WIPHY=%u failed to create NAN interface %s: %d (%s)",
+\t\t\t\t\t   wiphy_idx, bss->ifname, nan_ret, strerror(-nan_ret));
+\t\t\t\tnl_destroy_handles(&drv->global->nl_nan);
+\t\t\t\treturn -1;
+\t\t\t}
+\t\t\tdrv->global->if_add_wdevid = wi.wdev_id;
+\t\t\tdrv->global->if_add_wdevid_set = 1;
+\t\t\tnl80211_register_eloop_read(&drv->global->nl_nan,
+\t\t\t\t\t\t    wpa_driver_nl80211_event_receive,
+\t\t\t\t\t\t    drv->global->nl_cb, 0);
+\t\t\twpa_printf(MSG_INFO,
+\t\t\t\t   "nl80211: BEAM_NAN_WIPHY=%u created NAN interface %s (wdev_id=0x%llx)",
+\t\t\t\t   wiphy_idx, bss->ifname,
+\t\t\t\t   (unsigned long long) wi.wdev_id);
+\t\t}
+\t}
+#endif /* CONFIG_NAN */
+\tbss->ifindex = if_nametoindex(bss->ifname);
+"""
+assert needle_drv in drv_src, "driver_nl80211.c needle not found"
+drv_path.write_text(drv_src.replace(needle_drv, patch_drv, 1))
+print("Applied BEAM_NAN_WIPHY patch cleanly.")
+PY
 
         cd /work/hostap/wpa_supplicant
         cp defconfig .config
@@ -62,5 +143,5 @@ podman run --rm \
 
 echo "==> Installed:"
 ls -lh "${OUT_DIR}/beam-wpa-supplicant" "${OUT_DIR}/beam-wpa-cli"
-echo "==> Verifying NAN/PASN symbols:"
-strings "${OUT_DIR}/beam-wpa-supplicant" | grep -E '^(NAN_START|NAN_PUBLISH|NAN_SUBSCRIBE|PASN)$' | sort -u || true
+echo "==> Verifying BEAM_NAN_WIPHY and NAN symbols:"
+strings "${OUT_DIR}/beam-wpa-supplicant" | grep -E '^(BEAM_NAN_WIPHY|NAN_START|NAN_PUBLISH)$' | sort -u || true

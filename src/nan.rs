@@ -356,7 +356,7 @@ pub fn print_nan_status(nan_enabled: bool, nan_port: u16, host_label: &str) {
 pub fn cmd_nan_publish(args: &[String], nan_port: u16, host_label: &str) -> Result<(), String> {
     let mut ctrl_dir = PathBuf::from(DEFAULT_NAN_CTRL_DIR);
     let mut iface = "nan0".to_string();
-    let mut pin: Option<String> = None;
+    let mut pbm: Option<String> = None;
 
     let mut i = 0;
     while i < args.len() {
@@ -369,9 +369,9 @@ pub fn cmd_nan_publish(args: &[String], nan_port: u16, host_label: &str) -> Resu
                 i += 1;
                 iface = args.get(i).ok_or("--iface requires a name")?.clone();
             }
-            "--pin" => {
+            "--pbm" => {
                 i += 1;
-                pin = Some(args.get(i).ok_or("--pin requires a value")?.clone());
+                pbm = Some(args.get(i).ok_or("--pbm requires a value")?.clone());
             }
             other => return Err(format!("unknown nan publish option: {other}")),
         }
@@ -393,44 +393,61 @@ pub fn cmd_nan_publish(args: &[String], nan_port: u16, host_label: &str) -> Resu
 
     let wpa_cli = detect_nan_wpa_cli_bin()
         .ok_or("beam-wpa-cli not found; run scripts/build-nan-supplicant.sh")?;
+    let ctrl_str = ctrl_dir.to_string_lossy().into_owned();
 
-    let start_out = Command::new(&wpa_cli)
-        .args(["-p", &ctrl_dir.to_string_lossy(), "-i", &iface, "NAN_START"])
-        .output()
-        .map_err(|e| format!("run wpa_cli NAN_START: {e}"))?;
-    if !start_out.status.success() {
-        return Err(format!(
-            "NAN_START failed: {}",
-            String::from_utf8_lossy(&start_out.stderr).trim()
-        ));
+    let run_cli = |cmd_args: &[&str]| -> Result<String, String> {
+        let out = Command::new(&wpa_cli)
+            .args(["-p", &ctrl_str, "-i", &iface])
+            .args(cmd_args)
+            .output()
+            .map_err(|e| format!("run wpa_cli {}: {e}", cmd_args.join(" ")))?;
+        let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        if !out.status.success() {
+            return Err(format!(
+                "wpa_cli {} failed: {}",
+                cmd_args.join(" "),
+                if stderr.is_empty() { &stdout } else { &stderr }
+            ));
+        }
+        Ok(stdout)
+    };
+
+    // Pre-start config (ignore non-fatal failure if already started).
+    let _ = run_cli(&["NAN_SET", "master_pref", "10"]);
+    let _ = run_cli(&["NAN_SET", "dual_band", "0"]);
+
+    let start_resp = run_cli(&["NAN_START"])?;
+    if start_resp == "FAIL" {
+        return Err("NAN_START returned FAIL (check supplicant log)".to_string());
     }
 
+    // Brief pause for cluster formation before publishing.
+    std::thread::sleep(Duration::from_millis(500));
+
+    let service_arg = format!("service_name={NAN_SERVICE_NAME}");
+    let ssi_arg = format!("ssi={ssi_hex}");
     let mut pub_args = vec![
-        "-p".to_string(),
-        ctrl_dir.to_string_lossy().into_owned(),
-        "-i".to_string(),
-        iface.clone(),
         "NAN_PUBLISH".to_string(),
-        format!("service_name={NAN_SERVICE_NAME}"),
-        format!("ssi={ssi_hex}"),
+        service_arg,
+        "sync=1".to_string(),
+        "srv_proto_type=2".to_string(),
+        "fsd=0".to_string(),
+        ssi_arg,
+        "data_path=1".to_string(),
     ];
-    if let Some(p) = pin {
-        pub_args.push(format!("pairing_password={p}"));
+    if let Some(pbm_val) = pbm {
+        pub_args.push(format!("pbm={pbm_val}"));
     }
-
-    let pub_out = Command::new(&wpa_cli)
-        .args(&pub_args)
-        .output()
-        .map_err(|e| format!("run wpa_cli NAN_PUBLISH: {e}"))?;
-    if !pub_out.status.success() {
+    let pub_refs: Vec<&str> = pub_args.iter().map(String::as_str).collect();
+    let resp = run_cli(&pub_refs)?;
+    if resp == "FAIL" || resp.is_empty() {
         return Err(format!(
-            "NAN_PUBLISH failed: {}",
-            String::from_utf8_lossy(&pub_out.stderr).trim()
+            "NAN_PUBLISH returned '{resp}' (check supplicant log)"
         ));
     }
 
-    let resp = String::from_utf8_lossy(&pub_out.stdout).trim().to_string();
-    println!("Published {NAN_SERVICE_NAME} on {iface} (port {nan_port}, response: {resp})");
+    println!("Published {NAN_SERVICE_NAME} on {iface} (port {nan_port}, publish_id: {resp})");
     Ok(())
 }
 

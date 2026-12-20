@@ -7,11 +7,8 @@ Wants=network-pre.target
 Type=simple
 RuntimeDirectory=beam-nan
 RuntimeDirectoryMode=0755
-ExecStartPre=-/usr/sbin/iw phy phy0 interface add nan0 type nan
-ExecStartPre=-/usr/sbin/iw phy phy0 interface add beam-ndp0 type nan_data
-ExecStart=%h/.local/lib/beam/beam-wpa-supplicant -i nan0 -D nl80211 -C /run/beam-nan
-ExecStopPost=-/usr/sbin/iw dev beam-ndp0 del
-ExecStopPost=-/usr/sbin/iw dev nan0 del
+Environment=BEAM_NAN_WIPHY=0
+ExecStart=%h/.local/lib/beam/beam-wpa-supplicant -i nan0 -D nl80211 -C /run/beam-nan -g /run/beam-nan/global
 Restart=on-failure
 RestartSec=3
 
