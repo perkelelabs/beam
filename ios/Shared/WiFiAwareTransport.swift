@@ -66,7 +66,6 @@ enum WiFiAwareTransport {
             }
             .wifiAware { $0.performanceMode = .bulk }
         )
-        defer { connection.cancel() }
 
         let responseData: Data
         if files.count == 1 {
@@ -119,7 +118,6 @@ enum WiFiAwareTransport {
             }
             .wifiAware { $0.performanceMode = .bulk }
         )
-        defer { connection.cancel() }
 
         let payload = RawHTTPWire.buildTextRequest(text: trimmed, token: target.token)
         try await connection.send(payload)
@@ -196,16 +194,41 @@ enum WiFiAwareTransport {
     @available(iOS 26.0, *)
     private static func readAllResponse(from connection: NetworkConnection<TCP>) async throws -> Data {
         var collected = Data()
+        let separator = Data("\r\n\r\n".utf8)
         for _ in 0 ..< 64 {
-            let result = try await connection.receive(atLeast: 1, atMost: 16 * 1024)
-            if let chunk = result.content, !chunk.isEmpty {
-                collected.append(chunk)
-            }
-            if result.isComplete {
-                break
+            do {
+                let result = try await connection.receive(atLeast: 1, atMost: 16 * 1024)
+                if result.content.isEmpty {
+                    break
+                }
+                collected.append(result.content)
+                if let sepRange = collected.range(of: separator) {
+                    let headerText = String(data: collected[..<sepRange.lowerBound], encoding: .utf8) ?? ""
+                    let bodyLen = collected.count - sepRange.upperBound
+                    if let expectedLen = parseContentLength(headerText), bodyLen >= expectedLen {
+                        break
+                    }
+                }
+            } catch {
+                if !collected.isEmpty {
+                    break
+                }
+                throw error
             }
         }
         return collected
+    }
+
+    private static func parseContentLength(_ header: String) -> Int? {
+        for line in header.components(separatedBy: "\r\n") {
+            let parts = line.split(separator: ":", maxSplits: 1)
+            if parts.count == 2,
+               parts[0].trimmingCharacters(in: .whitespaces).lowercased() == "content-length",
+               let len = Int(parts[1].trimmingCharacters(in: .whitespaces)) {
+                return len
+            }
+        }
+        return nil
     }
 
     private static func decodeUploadResponse(statusCode: Int, body: Data) throws -> BeamUploadResponse {
