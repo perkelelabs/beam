@@ -207,11 +207,20 @@ pub fn parse_iw_phy_nan_capabilities(iw_phy_output: &str) -> NanHardwareCaps {
 pub fn parse_iw_dev_nan_interfaces(iw_dev_output: &str) -> Vec<String> {
     let mut ifaces = Vec::new();
     let mut current: Option<String> = None;
+    let mut is_named = false;
 
     for raw_line in iw_dev_output.lines() {
         let line = raw_line.trim();
-        if let Some(name) = line.strip_prefix("Interface ") {
+        if line == "Unnamed/non-netdev interface" {
+            current = None;
+            is_named = false;
+        } else if let Some(name) = line.strip_prefix("Interface ") {
             current = Some(name.trim().to_string());
+            is_named = true;
+        } else if let Some(wdev) = line.strip_prefix("wdev ") {
+            if !is_named {
+                current = Some(format!("wdev {}", wdev.trim()));
+            }
         } else if let Some(kind) = line.strip_prefix("type ") {
             let k = kind.trim();
             if (k.eq_ignore_ascii_case("NAN")
@@ -220,8 +229,14 @@ pub fn parse_iw_dev_nan_interfaces(iw_dev_output: &str) -> Vec<String> {
                 || k == "Unknown mode (13)")
                 && let Some(name) = current.take()
             {
-                ifaces.push(name);
+                if name.starts_with("wdev ") {
+                    ifaces.push(format!("{name} ({k})"));
+                } else {
+                    ifaces.push(name);
+                }
             }
+            current = None;
+            is_named = false;
         }
     }
     ifaces
@@ -423,7 +438,7 @@ pub fn cmd_nan_publish(args: &[String], nan_port: u16, host_label: &str) -> Resu
     }
 
     // Brief pause for cluster formation before publishing.
-    std::thread::sleep(Duration::from_millis(500));
+    std::thread::sleep(Duration::from_millis(1000));
 
     let service_arg = format!("service_name={NAN_SERVICE_NAME}");
     let ssi_arg = format!("ssi={ssi_hex}");
@@ -516,5 +531,34 @@ mod tests {
         assert!(caps.supports_nan);
         assert!(caps.supports_nan_data);
         assert!(caps.concurrent_managed_nan);
+    }
+
+    #[test]
+    fn parses_iw_dev_named_and_unnamed_nan_interfaces() {
+        let sample = r#"
+phy#0
+	Unnamed/non-netdev interface
+		wdev 0x7
+		addr 64:57:ba:b9:07:12
+		type NAN
+	Unnamed/non-netdev interface
+		wdev 0x6
+		addr 64:57:ba:b9:07:13
+		type P2P-device
+	Interface beam-ndp0
+		ifindex 8
+		wdev 0x8
+		addr 64:57:ba:b9:07:14
+		type Unknown mode (13)
+	Interface wlp0s20f3
+		ifindex 3
+		wdev 0x1
+		addr 9e:06:da:b3:fd:b9
+		type managed
+"#;
+        assert_eq!(
+            parse_iw_dev_nan_interfaces(sample),
+            vec!["wdev 0x7 (NAN)", "beam-ndp0"]
+        );
     }
 }
