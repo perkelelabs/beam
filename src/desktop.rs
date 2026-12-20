@@ -78,7 +78,12 @@ pub fn convert_heic_to_jpeg(src_heic: &Path, dst_jpg: &Path) -> bool {
 }
 
 pub fn execute_effects(effects: Vec<DropEffect>) {
+    execute_effects_with_app(effects, "beam");
+}
+
+pub fn execute_effects_with_app(effects: Vec<DropEffect>, app_name: &str) {
     for effect in effects {
+        let app = app_name.to_string();
         match effect {
             DropEffect::CopyImageToClipboard { path } => {
                 thread::spawn(move || {
@@ -104,6 +109,7 @@ pub fn execute_effects(effects: Vec<DropEffect>) {
             } => {
                 thread::spawn(move || {
                     notify_files(
+                        &app,
                         &title,
                         &body,
                         thumbnail.as_deref(),
@@ -114,12 +120,12 @@ pub fn execute_effects(effects: Vec<DropEffect>) {
             }
             DropEffect::NotifyUrl { title, body, url } => {
                 thread::spawn(move || {
-                    notify_url(&title, &body, &url);
+                    notify_url(&app, &title, &body, &url);
                 });
             }
             DropEffect::NotifyText { title, body } => {
                 thread::spawn(move || {
-                    notify_text(&title, &body);
+                    notify_text(&app, &title, &body);
                 });
             }
         }
@@ -213,6 +219,7 @@ fn clean_arg(s: &str) -> String {
 }
 
 fn notify_files(
+    app_name: &str,
     title: &str,
     body: &str,
     thumbnail: Option<&Path>,
@@ -221,8 +228,9 @@ fn notify_files(
 ) {
     let title = clean_arg(title);
     let body = clean_arg(body);
+    let app = clean_arg(app_name);
     let mut cmd = Command::new("notify-send");
-    cmd.args(["-a", "beam"]);
+    cmd.args(["-a", &app]);
     if let Some(thumb) = thumbnail {
         cmd.arg("-i").arg(thumb);
     } else {
@@ -242,12 +250,13 @@ fn notify_files(
     }
 }
 
-fn notify_url(title: &str, body: &str, url: &str) {
+fn notify_url(app_name: &str, title: &str, body: &str, url: &str) {
     let title = clean_arg(title);
     let body = clean_arg(body);
     let url = clean_arg(url);
+    let app = clean_arg(app_name);
     let output = Command::new("notify-send")
-        .args(["-a", "beam", "-i", "web-browser", "-A", "open=Open Link"])
+        .args(["-a", &app, "-i", "web-browser", "-A", "open=Open Link"])
         .arg(&title)
         .arg(&body)
         .stdin(Stdio::null())
@@ -260,11 +269,12 @@ fn notify_url(title: &str, body: &str, url: &str) {
     }
 }
 
-fn notify_text(title: &str, body: &str) {
+fn notify_text(app_name: &str, title: &str, body: &str) {
     let title = clean_arg(title);
     let body = clean_arg(body);
+    let app = clean_arg(app_name);
     let _ = Command::new("notify-send")
-        .args(["-a", "beam", "-i", "edit-paste"])
+        .args(["-a", &app, "-i", "edit-paste"])
         .arg(&title)
         .arg(&body)
         .stdin(Stdio::null())

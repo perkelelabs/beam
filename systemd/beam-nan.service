@@ -1,0 +1,19 @@
+[Unit]
+Description=Beam Wi-Fi Aware (NAN) supplicant for offline P2P discovery
+After=network-pre.target sys-subsystem-net-devices-wlp0s20f3.device
+Wants=network-pre.target
+
+[Service]
+Type=simple
+RuntimeDirectory=beam-nan
+RuntimeDirectoryMode=0755
+ExecStartPre=-/usr/sbin/iw phy phy0 interface add nan0 type nan
+ExecStartPre=-/usr/sbin/iw phy phy0 interface add beam-ndp0 type nan_data
+ExecStart=%h/.local/lib/beam/beam-wpa-supplicant -i nan0 -D nl80211 -C /run/beam-nan
+ExecStopPost=-/usr/sbin/iw dev beam-ndp0 del
+ExecStopPost=-/usr/sbin/iw dev nan0 del
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

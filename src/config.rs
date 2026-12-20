@@ -19,6 +19,8 @@ pub struct AppConfig {
     pub push_to_ledge: bool,
     pub notify: bool,
     pub max_upload_mb: u64,
+    pub nan_enabled: bool,
+    pub nan_port: u16,
 }
 
 impl Default for AppConfig {
@@ -36,6 +38,8 @@ impl Default for AppConfig {
             push_to_ledge: true,
             notify: true,
             max_upload_mb: 2048,
+            nan_enabled: true,
+            nan_port: 8772,
         }
     }
 }
@@ -131,6 +135,16 @@ impl AppConfig {
                 "max_upload_mb" => {
                     if let Ok(n) = val.parse::<u64>() {
                         cfg.max_upload_mb = n.max(1);
+                    }
+                }
+                "nan_enabled" => {
+                    if let Ok(b) = val.parse::<bool>() {
+                        cfg.nan_enabled = b;
+                    }
+                }
+                "nan_port" => {
+                    if let Ok(p) = val.parse::<u16>() {
+                        cfg.nan_port = p;
                     }
                 }
                 _ => {}

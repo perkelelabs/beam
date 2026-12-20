@@ -1,16 +1,19 @@
 # Beam
 
-Fast, zero-dependency Rust photo, video, file, and text receiver for Linux (GNOME / Wayland) over Tailscale, paired with a native SwiftUI iOS app and Share Extension.
+Fast, zero-dependency Rust photo, video, file, and text receiver for Linux (GNOME / Wayland) over Tailscale, Tailscale Funnel (guest drops), and Wi-Fi Aware (NAN), paired with a native SwiftUI iOS app and Share Extension.
 
 Formerly named `ilmadrop`.
 
 ## What it does
 
-- **Tailnet-only HTTPS:** Runs locally on `127.0.0.1:8771` and pairs with `tailscale serve --bg --https=8771 http://127.0.0.1:8771` for trusted TLS certificates without firewall holes or public internet exposure.
+- **Tailnet-only HTTPS (owner):** Runs locally on `127.0.0.1:8771` and pairs with `tailscale serve --bg --https=8771 http://127.0.0.1:8771` for trusted TLS certificates without firewall holes or public internet exposure.
+- **Guest drops via Tailscale Funnel (`beam guest`):** Spawns an isolated ephemeral server on a random loopback port with a 128-bit session token, expiration timer, file count limit, and total byte quota. Exposes only `--set-path=/beam-guest` on Funnel and tears down the route automatically on exit.
+- **Wi-Fi Aware / NAN offline P2P (`beam nan`):** Dual-listener daemon accepts link-local IPv6 connections (`fe80::/10` + `::1`) on `[::]:8772` with strict `X-Beam-Token` auth for direct phone-to-laptop beaming without Wi-Fi routers, internet, or Tailscale.
 - **Strict auth:** Verifies `Tailscale-User-Login` against your own Tailscale account (blocking other tailnet users) plus a 192-bit secret token stored in `~/.config/beam/token` (`0600`) for all uploads and mutations.
 - **Native iOS app + Share Extension (`ios/`):**
   - First-class iOS Share Sheet target (`BeamShare`) for Photos, Safari, Files, Screenshots, URLs, and text without Shortcuts.
-  - Streams single files directly from disk and multi-file batches through a disk-backed multipart writer so large uploads stay well within iOS Share Extension memory limits.
+  - Streams single files directly from disk and multi-file batches through a disk-backed multipart writer.
+  - Supports iOS 26 `WiFiAware` + `DeviceDiscoveryUI` pairing with automatic Wi-Fi Aware <-> Tailscale routing and fallback.
   - Quick Send from the main app (PhotosPicker, Files picker, clipboard beaming) and Outbox downloads from Linux.
 - **Fallback Web App & Shortcuts:**
   - Open `https://<your-host>.ts.net:8771/` on iPhone Safari for multi-photo uploads with live progress bars, clipboard beaming, and Outbox downloads.
@@ -40,9 +43,41 @@ beam setup
 
 `install.sh` automatically migrates legacy `~/.config/ilmadrop` (preserving the existing token) and removes the old `ilmadrop.service` and `~/.local/bin/ilmadrop` if present.
 
+## Guest Drops (Tailscale Funnel)
+
+For friends without the Beam app:
+
+```bash
+beam guest
+# Or customize TTL, quotas, and port:
+beam guest --minutes 30 --max-files 10 --max-mb 250 --funnel-port 443
+```
+
+`beam guest` prints a temporary QR code pointing to `https://<host>.ts.net/beam-guest/<token>`. It never exposes your owner API, recent drops, outbox, or clipboard (unless `--clipboard` is passed).
+
+## Wi-Fi Aware (NAN) on Linux
+
+Check hardware and supplicant readiness:
+
+```bash
+beam nan status
+```
+
+Build the NAN-enabled upstream `wpa_supplicant` inside Podman (writes to `~/.local/lib/beam/` without installing compilers on the host):
+
+```bash
+./scripts/build-nan-supplicant.sh
+```
+
+Then publish `_beam._tcp` once the NAN control socket is running (via `systemd/beam-nan.service` or your interactive probe script):
+
+```bash
+beam nan publish
+```
+
 ## Native iOS App
 
-See [ios/README.md](ios/README.md) for building with XcodeGen and Xcode, configuring signing and App Groups, and enabling the Share Sheet target on your iPhone.
+See [ios/README.md](ios/README.md) for building with XcodeGen and Xcode, configuring signing, App Groups, and Wi-Fi Aware entitlements on your iPhone.
 
 ## Pairing QR codes
 
@@ -57,6 +92,8 @@ Optional `~/.config/beam/config.toml`:
 ```toml
 bind = "127.0.0.1"
 port = 8771
+nan_enabled = true
+nan_port = 8772
 save_dir = "~/Downloads"
 convert_heic = true
 copy_image_to_clipboard = true

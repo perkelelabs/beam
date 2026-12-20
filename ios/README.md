@@ -7,6 +7,7 @@ Native SwiftUI iOS client and Share Sheet extension (`BeamShare`) for beaming ph
 - **Native Share Sheet target (`BeamShare`):** Beam directly from Photos, Safari, Files, Screenshots, or any app that opens the iOS Share Sheet without Apple Shortcuts.
 - **Low-memory streaming:** Single files upload directly from disk via `URLSession.uploadTask(fromFile:)`. Multi-file batches stream into a temporary disk-backed `multipart/form-data` file in 64 KB chunks so large videos stay inside iOS Share Extension memory limits.
 - **1-tap auto-send:** When enabled (default), tapping **Beam** in the Share Sheet immediately beams to your default host with a live progress bar and closes automatically.
+- **Wi-Fi Aware (iOS 26+):** Supports `com.apple.developer.wifi-aware` (`Subscribe`) and `DeviceDiscoveryUI` pairing (`_beam._tcp`). When paired to a Linux host running `beam nan publish`, Beam automatically tries direct offline Wi-Fi Aware first and falls back to Tailscale HTTPS seamlessly.
 - **Main app (`Beam`):** QR code pairing, Quick Send (PhotosPicker, Files picker, clipboard beaming, text/link sender), recent drops list, and Outbox downloads from Linux.
 
 ## Build and test (simulator)

@@ -6,12 +6,49 @@ struct BeamTarget: Codable, Identifiable, Equatable, Hashable, Sendable {
     var name: String
     var baseURL: URL
     var token: String
+    var wifiAwareDeviceID: String?
+    var wifiAwareDeviceName: String?
+    var preferWiFiAware: Bool
 
-    init(id: UUID = UUID(), name: String, baseURL: URL, token: String) {
+    enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case baseURL
+        case token
+        case wifiAwareDeviceID
+        case wifiAwareDeviceName
+        case preferWiFiAware
+    }
+
+    init(
+        id: UUID = UUID(),
+        name: String,
+        baseURL: URL,
+        token: String,
+        wifiAwareDeviceID: String? = nil,
+        wifiAwareDeviceName: String? = nil,
+        preferWiFiAware: Bool = true
+    ) {
         self.id = id
         self.name = name
         self.baseURL = Self.normalizeBaseURL(baseURL)
         self.token = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.wifiAwareDeviceID = wifiAwareDeviceID
+        self.wifiAwareDeviceName = wifiAwareDeviceName
+        self.preferWiFiAware = preferWiFiAware
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decode(UUID.self, forKey: .id)
+        self.name = try container.decode(String.self, forKey: .name)
+        let rawURL = try container.decode(URL.self, forKey: .baseURL)
+        self.baseURL = Self.normalizeBaseURL(rawURL)
+        self.token = try container.decode(String.self, forKey: .token)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        self.wifiAwareDeviceID = try container.decodeIfPresent(String.self, forKey: .wifiAwareDeviceID)
+        self.wifiAwareDeviceName = try container.decodeIfPresent(String.self, forKey: .wifiAwareDeviceName)
+        self.preferWiFiAware = try container.decodeIfPresent(Bool.self, forKey: .preferWiFiAware) ?? true
     }
 
     var hostDisplay: String {

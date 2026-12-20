@@ -62,10 +62,23 @@ final class BeamStore {
             existing.name = target.name
             existing.baseURL = normalizedURL
             existing.token = target.token
+            if target.wifiAwareDeviceID != nil {
+                existing.wifiAwareDeviceID = target.wifiAwareDeviceID
+                existing.wifiAwareDeviceName = target.wifiAwareDeviceName
+            }
+            existing.preferWiFiAware = target.preferWiFiAware
             targets[index] = existing
             saved = existing
         } else {
-            let created = BeamTarget(id: target.id, name: target.name, baseURL: normalizedURL, token: target.token)
+            let created = BeamTarget(
+                id: target.id,
+                name: target.name,
+                baseURL: normalizedURL,
+                token: target.token,
+                wifiAwareDeviceID: target.wifiAwareDeviceID,
+                wifiAwareDeviceName: target.wifiAwareDeviceName,
+                preferWiFiAware: target.preferWiFiAware
+            )
             targets.append(created)
             saved = created
         }
@@ -75,6 +88,19 @@ final class BeamStore {
         }
         persist()
         return saved
+    }
+
+    func linkWiFiAwareDevice(targetID: UUID, deviceID: String?, deviceName: String?) {
+        guard let idx = targets.firstIndex(where: { $0.id == targetID }) else { return }
+        targets[idx].wifiAwareDeviceID = deviceID
+        targets[idx].wifiAwareDeviceName = deviceName
+        persist()
+    }
+
+    func setPreferWiFiAware(targetID: UUID, preferred: Bool) {
+        guard let idx = targets.firstIndex(where: { $0.id == targetID }) else { return }
+        targets[idx].preferWiFiAware = preferred
+        persist()
     }
 
     func setDefaultTarget(_ id: UUID) {

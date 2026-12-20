@@ -66,6 +66,8 @@ struct SettingsView: View {
                     }
                 }
 
+                WiFiAwareSettingsSection()
+
                 Section {
                     Toggle("Auto-send in Share Sheet", isOn: $bindableModel.autoSendInShareSheet)
                 } header: {

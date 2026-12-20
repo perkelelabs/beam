@@ -107,6 +107,14 @@ final class BeamModel {
         await refresh()
     }
 
+    func linkWiFiAwareDevice(targetID: UUID, deviceID: String?, deviceName: String?) {
+        store.linkWiFiAwareDevice(targetID: targetID, deviceID: deviceID, deviceName: deviceName)
+    }
+
+    func setPreferWiFiAware(_ preferred: Bool, for targetID: UUID) {
+        store.setPreferWiFiAware(targetID: targetID, preferred: preferred)
+    }
+
     func sendText(_ rawText: String) async {
         guard let target = activeTarget else { return }
         let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -119,9 +127,9 @@ final class BeamModel {
         defer { isSending = false }
 
         do {
-            _ = try await client.sendText(trimmed, to: target)
+            let (_, via) = try await BeamTransportRouter.sendText(trimmed, to: target, client: client)
             uploadProgress = 1
-            uploadMessage = "Copied to \(target.hostDisplay) clipboard."
+            uploadMessage = "Copied to \(target.hostDisplay) clipboard via \(via.rawValue)."
             await refresh()
         } catch {
             uploadIsError = true
@@ -263,15 +271,15 @@ final class BeamModel {
         defer { isSending = false }
 
         do {
-            _ = try await client.uploadFiles(parts, to: target) { progress in
+            let (_, via) = try await BeamTransportRouter.uploadFiles(parts, to: target, client: client) { progress in
                 Task { @MainActor [weak self] in
                     self?.uploadProgress = progress.fractionCompleted
                 }
             }
             uploadProgress = 1
             uploadMessage = parts.count == 1
-                ? "Beamed \(parts[0].filename) to \(target.hostDisplay)."
-                : "Beamed \(parts.count) files to \(target.hostDisplay)."
+                ? "Beamed \(parts[0].filename) to \(target.hostDisplay) via \(via.rawValue)."
+                : "Beamed \(parts.count) files to \(target.hostDisplay) via \(via.rawValue)."
             await refresh()
         } catch {
             uploadIsError = true

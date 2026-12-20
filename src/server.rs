@@ -12,6 +12,7 @@ use crate::auth::{AuthConfig, AuthDecision, AuthInput, evaluate_auth, generate_t
 use crate::config::AppConfig;
 use crate::desktop::{convert_heic_to_jpeg, execute_effects};
 use crate::json::{escape_json_str, parse_json};
+use crate::nan::{NAN_SERVICE_NAME, is_nan_peer_allowed};
 use crate::protocol::{
     BodyReader, HttpRequestHead, ParseHeadError, SniffedPayload, create_temp_file,
     extract_multipart_boundary, is_single_url, mime_from_extension, parse_multipart_to_dir,
@@ -59,10 +60,34 @@ pub fn run_server(ctx: Arc<ServerContext>) -> Result<(), String> {
         ctx.auth.allowed_user.as_deref().unwrap_or("<token-only>")
     );
 
-    serve_listener(listener, ctx)
+    if ctx.config.nan_enabled {
+        let nan_addr = format!("[::]:{}", ctx.config.nan_port);
+        match TcpListener::bind(&nan_addr) {
+            Ok(nan_listener) => {
+                eprintln!(
+                    "beam Wi-Fi Aware (NAN) listening on http://{nan_addr} (service: {NAN_SERVICE_NAME}, link-local + token only)"
+                );
+                let nan_ctx = Arc::clone(&ctx);
+                thread::spawn(move || {
+                    let _ = serve_listener_with_filter(nan_listener, nan_ctx, true);
+                });
+            }
+            Err(e) => {
+                eprintln!(
+                    "beam warning: could not bind Wi-Fi Aware listener on {nan_addr}: {e} (continuing with Tailscale listener only)"
+                );
+            }
+        }
+    }
+
+    serve_listener_with_filter(listener, ctx, false)
 }
 
-pub fn serve_listener(listener: TcpListener, ctx: Arc<ServerContext>) -> Result<(), String> {
+pub fn serve_listener_with_filter(
+    listener: TcpListener,
+    ctx: Arc<ServerContext>,
+    nan_peer_filter: bool,
+) -> Result<(), String> {
     for stream in listener.incoming() {
         let stream = match stream {
             Ok(s) => s,
@@ -71,6 +96,12 @@ pub fn serve_listener(listener: TcpListener, ctx: Arc<ServerContext>) -> Result<
                 continue;
             }
         };
+        if nan_peer_filter
+            && let Ok(peer) = stream.peer_addr()
+            && !is_nan_peer_allowed(peer.ip())
+        {
+            continue;
+        }
         let active = ctx.active_conns.fetch_add(1, Ordering::SeqCst);
         if active >= MAX_CONCURRENT_CONNS {
             ctx.active_conns.fetch_sub(1, Ordering::SeqCst);
@@ -202,7 +233,7 @@ fn handle_connection(stream: TcpStream, ctx: &ServerContext) {
                 (st.recent().len(), st.outbox().len())
             };
             let body = format!(
-                r#"{{"ok":true,"host":{},"port":{},"url":{},"token":{},"beam_url":{},"shortcut_url":{},"save_dir":{},"allowed_user":{},"convert_heic":{},"push_to_ledge":{},"recent_count":{recent_count},"outbox_count":{outbox_count}}}"#,
+                r#"{{"ok":true,"host":{},"port":{},"url":{},"token":{},"beam_url":{},"shortcut_url":{},"save_dir":{},"allowed_user":{},"convert_heic":{},"push_to_ledge":{},"nan_enabled":{},"nan_port":{},"nan_service":{},"recent_count":{recent_count},"outbox_count":{outbox_count}}}"#,
                 escape_json_str(&ctx.host_label),
                 ctx.config.port,
                 escape_json_str(&ctx.public_base_url),
@@ -217,6 +248,9 @@ fn handle_connection(stream: TcpStream, ctx: &ServerContext) {
                     .unwrap_or_else(|| "null".to_string()),
                 ctx.config.convert_heic,
                 ctx.config.push_to_ledge,
+                ctx.config.nan_enabled,
+                ctx.config.nan_port,
+                escape_json_str(NAN_SERVICE_NAME),
             );
             let _ = write_json_response(&mut writer, 200, "OK", &body);
         }
@@ -592,7 +626,7 @@ fn handle_drop(
     }
 }
 
-fn finalize_file(
+pub(crate) fn finalize_file(
     cfg: &AppConfig,
     temp_path: &Path,
     explicit_name: Option<&str>,
@@ -932,7 +966,7 @@ fn display_save_dir(path: &Path) -> String {
     path.display().to_string()
 }
 
-fn write_json_response(
+pub(crate) fn write_json_response(
     writer: &mut TcpStream,
     code: u16,
     reason: &str,
@@ -948,7 +982,7 @@ fn write_json_response(
     )
 }
 
-fn write_bytes_response(
+pub(crate) fn write_bytes_response(
     writer: &mut TcpStream,
     code: u16,
     reason: &str,
@@ -1055,9 +1089,85 @@ mod tests {
 
         let c = Arc::clone(&ctx);
         thread::spawn(move || {
-            let _ = serve_listener(listener, c);
+            let _ = serve_listener_with_filter(listener, c, false);
         });
         (port, ctx)
+    }
+
+    #[test]
+    fn nan_listener_enforces_token_auth() {
+        let dir = std::env::temp_dir().join(format!("beam-nan-srv-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let listener = TcpListener::bind(std::net::SocketAddr::from((
+            std::net::Ipv6Addr::LOCALHOST,
+            0,
+        )))
+        .unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let cfg = AppConfig {
+            port,
+            save_dir: dir.clone(),
+            convert_heic: false,
+            copy_image_to_clipboard: false,
+            copy_text_to_clipboard: false,
+            push_to_ledge: false,
+            notify: false,
+            nan_enabled: true,
+            nan_port: port,
+            ..AppConfig::default()
+        };
+        let ctx = Arc::new(ServerContext {
+            auth: AuthConfig {
+                token: "nantoken1234567890".to_string(),
+                allowed_user: Some("owner@example.com".to_string()),
+            },
+            host_label: "test-host".to_string(),
+            public_base_url: format!("http://127.0.0.1:{port}"),
+            state: Mutex::new(DropState::new(DropPolicy {
+                copy_single_image_to_clipboard: false,
+                copy_text_to_clipboard: false,
+                push_to_ledge: false,
+                notify: false,
+                ..Default::default()
+            })),
+            active_conns: AtomicUsize::new(0),
+            config: cfg,
+        });
+        let c = Arc::clone(&ctx);
+        thread::spawn(move || {
+            let _ = serve_listener_with_filter(listener, c, true);
+        });
+
+        let raw_v6 = |req: &[u8]| -> String {
+            let mut s = TcpStream::connect(std::net::SocketAddr::from((
+                std::net::Ipv6Addr::LOCALHOST,
+                port,
+            )))
+            .unwrap();
+            s.write_all(req).unwrap();
+            let mut resp = Vec::new();
+            s.read_to_end(&mut resp).unwrap();
+            String::from_utf8_lossy(&resp).into_owned()
+        };
+
+        // Missing token must be rejected with 401
+        let r = raw_v6(b"POST /beam HTTP/1.1\r\nHost: x\r\nContent-Length: 4\r\n\r\ntest");
+        assert!(r.starts_with("HTTP/1.1 401"), "resp={r}");
+
+        // Valid X-Beam-Token succeeds
+        let jpg = b"\xFF\xD8\xFF\xE0NAN";
+        let mut req = format!(
+            "POST /beam HTTP/1.1\r\nHost: x\r\nX-Beam-Token: nantoken1234567890\r\nX-Filename: nan.jpg\r\nContent-Length: {}\r\n\r\n",
+            jpg.len()
+        )
+        .into_bytes();
+        req.extend_from_slice(jpg);
+        let r = raw_v6(&req);
+        assert!(r.starts_with("HTTP/1.1 200"), "resp={r}");
+        assert!(dir.join("nan.jpg").is_file());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 
     fn raw_http(port: u16, req: &[u8]) -> String {

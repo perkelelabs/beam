@@ -47,4 +47,21 @@ final class BeamTargetTests: XCTestCase {
             XCTAssertEqual(error as? BeamPairingError, .invalidURL)
         }
     }
+
+    func testCodableBackwardCompatibilityAndWiFiAwareFields() throws {
+        let legacyJSON = #"{"id":"00000000-0000-0000-0000-000000000001","name":"box","baseURL":"https://box.example.ts.net:8771/","token":"tok"}"#
+        let decoded = try JSONDecoder().decode(BeamTarget.self, from: Data(legacyJSON.utf8))
+        XCTAssertNil(decoded.wifiAwareDeviceID)
+        XCTAssertNil(decoded.wifiAwareDeviceName)
+        XCTAssertTrue(decoded.preferWiFiAware)
+
+        var updated = decoded
+        updated.wifiAwareDeviceID = "nan-dev-1"
+        updated.wifiAwareDeviceName = "Linux Box"
+        updated.preferWiFiAware = false
+        let roundTrip = try JSONDecoder().decode(BeamTarget.self, from: JSONEncoder().encode(updated))
+        XCTAssertEqual(roundTrip.wifiAwareDeviceID, "nan-dev-1")
+        XCTAssertEqual(roundTrip.wifiAwareDeviceName, "Linux Box")
+        XCTAssertFalse(roundTrip.preferWiFiAware)
+    }
 }

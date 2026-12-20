@@ -128,20 +128,26 @@ final class ShareSessionModel {
         progress = 0.02
 
         do {
+            var transport: BeamTransportUsed?
             if !batch.files.isEmpty {
-                _ = try await client.uploadFiles(batch.files, to: target) { [weak self] prog in
+                let (_, via) = try await BeamTransportRouter.uploadFiles(batch.files, to: target, client: client) { [weak self] prog in
                     Task { @MainActor [weak self] in
                         self?.progress = prog.fractionCompleted
                     }
                 }
+                transport = via
             }
             for text in batch.texts {
-                _ = try await client.sendText(text, to: target)
+                let (_, via) = try await BeamTransportRouter.sendText(text, to: target, client: client)
+                if transport == nil {
+                    transport = via
+                }
             }
             progress = 1
             batch.cleanup()
             self.batch = nil
-            phase = .succeeded(host: target.hostDisplay, summary: summaryText)
+            let viaLabel = transport.map { " via \($0.rawValue)" } ?? ""
+            phase = .succeeded(host: target.hostDisplay + viaLabel, summary: summaryText)
 
             try? await Task.sleep(for: .milliseconds(750))
             completeRequest()

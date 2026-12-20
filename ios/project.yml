@@ -35,6 +35,8 @@ targets:
       properties:
         com.apple.security.application-groups:
           - $(BEAM_APP_GROUP)
+        com.apple.developer.wifi-aware:
+          - Subscribe
     info:
       path: Beam/Info.plist
       properties:
@@ -42,6 +44,9 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         BeamAppGroupIdentifier: $(BEAM_APP_GROUP)
+        WiFiAwareServices:
+          _beam._tcp:
+            Subscribable: {}
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
@@ -77,6 +82,8 @@ targets:
       properties:
         com.apple.security.application-groups:
           - $(BEAM_APP_GROUP)
+        com.apple.developer.wifi-aware:
+          - Subscribe
     info:
       path: BeamShare/Info.plist
       properties:
@@ -84,6 +91,9 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         BeamAppGroupIdentifier: $(BEAM_APP_GROUP)
+        WiFiAwareServices:
+          _beam._tcp:
+            Subscribable: {}
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         NSExtension:

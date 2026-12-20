@@ -1,7 +1,9 @@
 mod auth;
 mod config;
 mod desktop;
+mod guest;
 mod json;
+mod nan;
 mod protocol;
 mod qr;
 mod server;
@@ -21,7 +23,9 @@ use std::time::Duration;
 use crate::auth::AuthConfig;
 use crate::config::{AppConfig, config_dir, load_or_create_token, rotate_token};
 use crate::desktop::{detect_tailscale_info, open_target};
+use crate::guest::{GuestConfig, run_guest_session};
 use crate::json::{escape_json_str, parse_json};
+use crate::nan::{NAN_SERVICE_NAME, cmd_nan_publish, print_nan_status};
 use crate::qr::QrCode;
 use crate::server::{ServerContext, run_server};
 use crate::state::DropState;
@@ -32,6 +36,8 @@ fn main() -> ExitCode {
 
     let res = match cmd {
         "daemon" | "run" => cmd_daemon(&args[1..]),
+        "guest" => cmd_guest(&args[1..]),
+        "nan" => cmd_nan(&args[1..]),
         "send" => cmd_send(&args[1..]),
         "status" => cmd_status(),
         "setup" | "qr" => cmd_setup(&args[1..]),
@@ -58,10 +64,12 @@ fn main() -> ExitCode {
 fn print_usage() {
     println!(
         "\
-beam - Fast AirDrop-style receiver for Linux over Tailscale and iOS
+beam - Fast AirDrop-style receiver for Linux over Tailscale, Funnel, and Wi-Fi Aware
 
 USAGE:
   beam daemon [OPTIONS]         Start the background HTTP receiver
+  beam guest [OPTIONS]          Open a temporary guest drop link over Tailscale Funnel
+  beam nan status|publish       Inspect or publish Wi-Fi Aware (NAN) service
   beam send <FILE...>           Share local file(s) to your iPhone via the Outbox
   beam status                   Show daemon, Tailscale URL, and configuration status
   beam setup [--svg PATH] [--pair-qr]
@@ -72,6 +80,8 @@ USAGE:
 DAEMON OPTIONS:
   --bind <ADDR>                 Bind address (default: 127.0.0.1)
   --port <PORT>                 Local port (default: 8771)
+  --nan-port <PORT>             Wi-Fi Aware link-local IPv6 port (default: 8772)
+  --no-nan                      Disable the Wi-Fi Aware listener
   --save-dir <DIR>              Directory for incoming files (default: ~/Downloads)
   --allowed-user <LOGIN>        Override allowed Tailscale login
   --public-host <HOST>          Override public Tailscale DNS hostname
@@ -79,6 +89,17 @@ DAEMON OPTIONS:
   --no-clipboard                Do not auto-copy received photo/text to clipboard
   --no-ledge                    Do not push received files to Ledge shelf
   --no-notify                   Disable GNOME desktop notifications
+
+GUEST OPTIONS:
+  --minutes <N>                 Link lifetime in minutes (default: 15, max: 1440)
+  --max-files <N>               Max files accepted (default: 20)
+  --max-mb <N>                  Max total upload size in MB (default: 500)
+  --funnel-port <PORT>          Tailscale Funnel HTTPS port (443, 8443, 10000; default: 443)
+  --path <PREFIX>               Funnel URL path prefix (default: /beam-guest)
+  --save-dir <DIR>              Directory for guest uploads (default: ~/Downloads)
+  --clipboard                   Also copy guest text/images to clipboard
+  --svg <PATH>                  Save guest QR code as SVG
+  --no-funnel                   Run locally on loopback only (testing)
 "
     );
 }
@@ -136,6 +157,15 @@ fn cmd_daemon(args: &[String]) -> Result<(), String> {
                     .parse::<u16>()
                     .map_err(|_| "invalid port")?;
             }
+            "--nan-port" => {
+                i += 1;
+                cfg.nan_port = args
+                    .get(i)
+                    .ok_or("--nan-port requires a value")?
+                    .parse::<u16>()
+                    .map_err(|_| "invalid nan port")?;
+            }
+            "--no-nan" => cfg.nan_enabled = false,
             "--save-dir" => {
                 i += 1;
                 cfg.save_dir = PathBuf::from(args.get(i).ok_or("--save-dir requires a value")?);
@@ -181,6 +211,92 @@ fn cmd_daemon(args: &[String]) -> Result<(), String> {
     });
 
     run_server(ctx)
+}
+
+fn cmd_guest(args: &[String]) -> Result<(), String> {
+    let app = AppConfig::load_default();
+    let mut cfg = GuestConfig::from_app(&app);
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--minutes" => {
+                i += 1;
+                cfg.minutes = args
+                    .get(i)
+                    .ok_or("--minutes requires a value")?
+                    .parse::<u64>()
+                    .map_err(|_| "invalid --minutes value")?;
+            }
+            "--max-files" => {
+                i += 1;
+                cfg.max_files = args
+                    .get(i)
+                    .ok_or("--max-files requires a value")?
+                    .parse::<usize>()
+                    .map_err(|_| "invalid --max-files value")?;
+            }
+            "--max-mb" => {
+                i += 1;
+                cfg.max_total_mb = args
+                    .get(i)
+                    .ok_or("--max-mb requires a value")?
+                    .parse::<u64>()
+                    .map_err(|_| "invalid --max-mb value")?;
+            }
+            "--funnel-port" => {
+                i += 1;
+                cfg.funnel_port = args
+                    .get(i)
+                    .ok_or("--funnel-port requires a value")?
+                    .parse::<u16>()
+                    .map_err(|_| "invalid --funnel-port value")?;
+            }
+            "--path" => {
+                i += 1;
+                cfg.path_prefix = args.get(i).ok_or("--path requires a value")?.clone();
+            }
+            "--save-dir" => {
+                i += 1;
+                cfg.save_dir = PathBuf::from(args.get(i).ok_or("--save-dir requires a value")?);
+            }
+            "--clipboard" => cfg.allow_clipboard = true,
+            "--svg" => {
+                i += 1;
+                cfg.svg_path = Some(PathBuf::from(args.get(i).ok_or("--svg requires a path")?));
+            }
+            "--no-funnel" => cfg.use_funnel = false,
+            other => return Err(format!("unknown guest option: {other}")),
+        }
+        i += 1;
+    }
+
+    let ts = detect_tailscale_info();
+    let public_dns = app
+        .public_host
+        .clone()
+        .or_else(|| ts.as_ref().map(|t| t.dns_name.clone()));
+    let host_label = public_dns
+        .as_deref()
+        .and_then(|h| h.split('.').next())
+        .map(str::to_string)
+        .unwrap_or_else(hostname_short);
+
+    run_guest_session(cfg, host_label, public_dns)
+}
+
+fn cmd_nan(args: &[String]) -> Result<(), String> {
+    let (cfg, _, host_label, _) = resolve_runtime(AppConfig::load_default())?;
+    let sub = args.first().map(String::as_str).unwrap_or("status");
+    match sub {
+        "status" => {
+            print_nan_status(cfg.nan_enabled, cfg.nan_port, &host_label);
+            Ok(())
+        }
+        "publish" => cmd_nan_publish(&args[1..], cfg.nan_port, &host_label),
+        other => Err(format!(
+            "unknown nan subcommand: {other}\nUsage: beam nan [status|publish]"
+        )),
+    }
 }
 
 fn cmd_send(args: &[String]) -> Result<(), String> {
@@ -231,6 +347,11 @@ fn cmd_status() -> Result<(), String> {
     println!("Host:          {host_label}");
     println!("Web App URL:   {public_base_url}/");
     println!("Beam URL:      {beam_url}");
+    if cfg.nan_enabled {
+        println!("Wi-Fi Aware:   [::]:{} ({NAN_SERVICE_NAME})", cfg.nan_port);
+    } else {
+        println!("Wi-Fi Aware:   disabled");
+    }
     println!("Save dir:      {}", cfg.save_dir.display());
     println!(
         "Allowed user:  {}",
@@ -308,7 +429,11 @@ fn cmd_setup(args: &[String]) -> Result<(), String> {
     println!("   - Build and install ios/ from Xcode on your Mac (see ios/README.md)");
     println!("   - Scan the QR code above in Beam -> Settings");
     println!("   - Use Photos / Safari / Files -> Share -> Beam (no Shortcuts required)");
-    println!("\n3. Optional Apple Shortcuts fallback (POST /beam/<token>):");
+    println!("\n3. Guest drops (friends without Beam app):");
+    println!("   - Run 'beam guest' to open a temporary Tailscale Funnel drop link with QR code");
+    println!("\n4. Wi-Fi Aware (offline P2P):");
+    println!("   - Run 'beam nan status' to inspect hardware and supplicant readiness");
+    println!("\n5. Optional Apple Shortcuts fallback (POST /beam/<token>):");
     println!("   Endpoint URL: {beam_url}");
     println!("   - Create a Shortcut named 'Beam' with 'Show in Share Sheet' enabled");
     println!(

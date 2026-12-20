@@ -9,6 +9,9 @@ struct BeamStatus: Codable, Sendable, Equatable {
     let token: String?
     let beamURL: String?
     let saveDir: String
+    let nanEnabled: Bool?
+    let nanPort: Int?
+    let nanService: String?
     let recentCount: Int
     let outboxCount: Int
 
@@ -20,6 +23,9 @@ struct BeamStatus: Codable, Sendable, Equatable {
         case token
         case beamURL = "beam_url"
         case saveDir = "save_dir"
+        case nanEnabled = "nan_enabled"
+        case nanPort = "nan_port"
+        case nanService = "nan_service"
         case recentCount = "recent_count"
         case outboxCount = "outbox_count"
     }

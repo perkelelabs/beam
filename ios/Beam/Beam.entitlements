@@ -6,5 +6,9 @@
 	<array>
 		<string>$(BEAM_APP_GROUP)</string>
 	</array>
+	<key>com.apple.developer.wifi-aware</key>
+	<array>
+		<string>Subscribe</string>
+	</array>
 </dict>
 </plist>
