@@ -13,6 +13,7 @@ pub struct AppConfig {
     pub save_dir: PathBuf,
     pub allowed_user: Option<String>,
     pub public_host: Option<String>,
+    pub public_url: Option<String>,
     pub convert_heic: bool,
     pub copy_image_to_clipboard: bool,
     pub copy_text_to_clipboard: bool,
@@ -32,6 +33,7 @@ impl Default for AppConfig {
             save_dir: home.join("Downloads"),
             allowed_user: None,
             public_host: None,
+            public_url: None,
             convert_heic: true,
             copy_image_to_clipboard: true,
             copy_text_to_clipboard: true,
@@ -105,6 +107,13 @@ impl AppConfig {
                         None
                     } else {
                         Some(val.trim_end_matches('.').to_string())
+                    };
+                }
+                "public_url" => {
+                    cfg.public_url = if val.is_empty() {
+                        None
+                    } else {
+                        Some(val.trim_end_matches('/').to_string())
                     };
                 }
                 "convert_heic" => {
@@ -224,5 +233,17 @@ mod tests {
         assert!(!cfg.convert_heic);
         assert!(!cfg.push_to_ledge);
         assert_eq!(cfg.allowed_user.as_deref(), Some("alice@example.com"));
+    }
+
+    #[test]
+    fn parses_public_url_trimming_trailing_slash() {
+        let cfg = AppConfig::parse(
+            "public_url = \"http://10.99.0.2:8771/\"\n",
+            Path::new("/home/alice"),
+        );
+        assert_eq!(cfg.public_url.as_deref(), Some("http://10.99.0.2:8771"));
+
+        let empty = AppConfig::parse("public_url = \"\"\n", Path::new("/home/alice"));
+        assert_eq!(empty.public_url, None);
     }
 }

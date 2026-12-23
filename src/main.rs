@@ -115,7 +115,9 @@ fn resolve_runtime(mut cfg: AppConfig) -> Result<(AppConfig, String, String, Str
         cfg.public_host = ts.as_ref().map(|t| t.dns_name.clone());
     }
 
-    let (host_label, public_base_url) = if let Some(ref host) = cfg.public_host {
+    let (host_label, public_base_url) = if let Some(ref url) = cfg.public_url {
+        (hostname_short(), url.trim_end_matches('/').to_string())
+    } else if let Some(ref host) = cfg.public_host {
         let short = host.split('.').next().unwrap_or(host).to_string();
         let url = if cfg.port == 443 {
             format!("https://{host}")
@@ -493,13 +495,17 @@ fn local_http_request(
     token: &str,
     body: Option<(&str, &[u8])>,
 ) -> Result<SimpleResponse, String> {
-    let mut stream = TcpStream::connect((bind, port))
-        .map_err(|e| format!("cannot connect to beam daemon at {bind}:{port}: {e}"))?;
+    let connect_host = match bind {
+        "0.0.0.0" | "::" => "127.0.0.1",
+        other => other,
+    };
+    let mut stream = TcpStream::connect((connect_host, port))
+        .map_err(|e| format!("cannot connect to beam daemon at {connect_host}:{port}: {e}"))?;
     let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
 
     let mut req = format!(
-        "{method} {path} HTTP/1.1\r\nHost: {bind}:{port}\r\nX-Beam-Token: {token}\r\nConnection: close\r\n"
+        "{method} {path} HTTP/1.1\r\nHost: {connect_host}:{port}\r\nX-Beam-Token: {token}\r\nConnection: close\r\n"
     );
     if let Some((ct, bytes)) = body {
         req.push_str(&format!(

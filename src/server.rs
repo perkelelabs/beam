@@ -129,6 +129,10 @@ impl Drop for ConnGuard<'_> {
 fn handle_connection(stream: TcpStream, ctx: &ServerContext) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(120)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(60)));
+    let peer_is_loopback = stream
+        .peer_addr()
+        .map(|addr| addr.ip().is_loopback())
+        .unwrap_or(false);
 
     let Ok(mut writer) = stream.try_clone() else {
         return;
@@ -178,7 +182,11 @@ fn handle_connection(stream: TcpStream, ctx: &ServerContext) {
     let auth_decision = evaluate_auth(
         &ctx.auth,
         &AuthInput {
-            tailscale_user: head.header("tailscale-user-login"),
+            tailscale_user: if peer_is_loopback {
+                head.header("tailscale-user-login")
+            } else {
+                None
+            },
             bearer_token: head.bearer_token(),
             header_token: head
                 .header("x-beam-token")

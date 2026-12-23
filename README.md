@@ -92,6 +92,8 @@ Optional `~/.config/beam/config.toml`:
 ```toml
 bind = "127.0.0.1"
 port = 8771
+# Optional explicit base URL (for example direct HTTP over WireGuard):
+# public_url = "http://10.99.0.2:8771"
 nan_enabled = true
 nan_port = 8772
 save_dir = "~/Downloads"
