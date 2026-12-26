@@ -44,6 +44,18 @@ if [[ -n ${ASC_KEY_PATH:-} && -n ${ASC_KEY_ID:-} && -n ${ASC_ISSUER_ID:-} ]]; th
   auth+=(-authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
 fi
 
+manual_signing=0
+if [[ -n ${BEAM_APP_PROFILE:-} && -n ${BEAM_SHARE_PROFILE:-} ]]; then
+  manual_signing=1
+  xcargs+=(
+    "BEAM_CODE_SIGN_STYLE=Manual"
+    "BEAM_APP_PROFILE=$BEAM_APP_PROFILE"
+    "BEAM_SHARE_PROFILE=$BEAM_SHARE_PROFILE"
+  )
+  [[ -n ${BEAM_SIGN_IDENTITY:-} ]] && xcargs+=("BEAM_CODE_SIGN_IDENTITY=$BEAM_SIGN_IDENTITY")
+  [[ -n ${BEAM_KEYCHAIN:-} ]] && xcargs+=("OTHER_CODE_SIGN_FLAGS=--keychain $BEAM_KEYCHAIN")
+fi
+
 if [[ $mode == check ]]; then
   xcodebuild -project Beam.xcodeproj -scheme Beam -configuration "$configuration" -sdk "$sdk" \
     -derivedDataPath build/DeviceDerivedData SYMROOT="$ios/build/DeviceProducts" \
@@ -57,10 +69,17 @@ fi
 
 archive_path="$ios/build/Beam.xcarchive"
 rm -rf "$archive_path"
-xcodebuild -project Beam.xcodeproj -scheme Beam -configuration "$configuration" -sdk "$sdk" \
-  -derivedDataPath build/ArchiveDerivedData -archivePath "$archive_path" \
-  CURRENT_PROJECT_VERSION="$build_number" -allowProvisioningUpdates \
-  ${auth[@]+"${auth[@]}"} ${xcargs[@]+"${xcargs[@]}"} archive
+if [[ $manual_signing -eq 1 ]]; then
+  xcodebuild -project Beam.xcodeproj -scheme Beam -configuration "$configuration" -sdk "$sdk" \
+    -derivedDataPath build/ArchiveDerivedData -archivePath "$archive_path" \
+    CURRENT_PROJECT_VERSION="$build_number" \
+    ${xcargs[@]+"${xcargs[@]}"} archive
+else
+  xcodebuild -project Beam.xcodeproj -scheme Beam -configuration "$configuration" -sdk "$sdk" \
+    -derivedDataPath build/ArchiveDerivedData -archivePath "$archive_path" \
+    CURRENT_PROJECT_VERSION="$build_number" -allowProvisioningUpdates \
+    ${auth[@]+"${auth[@]}"} ${xcargs[@]+"${xcargs[@]}"} archive
+fi
 app="$archive_path/Products/Applications/Beam.app"
 verify_bundle "$app"
 echo "archived $archive_path (build $build_number)"
@@ -71,7 +90,35 @@ if [[ $mode == upload ]]; then
   if [[ -n ${BEAM_TEAM_ID:-} ]]; then
     team_entry="	<key>teamID</key><string>$BEAM_TEAM_ID</string>"
   fi
-  cat >"$export_plist" <<EOF
+  if [[ $manual_signing -eq 1 ]]; then
+    bundle_id=${BEAM_BUNDLE_ID:-com.perkelelabs.beam}
+    cert_entry=""
+    if [[ -n ${BEAM_SIGN_IDENTITY:-} ]]; then
+      cert_entry="	<key>signingCertificate</key><string>$BEAM_SIGN_IDENTITY</string>"
+    fi
+    cat >"$export_plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>method</key><string>app-store-connect</string>
+	<key>destination</key><string>upload</string>
+	<key>signingStyle</key><string>manual</string>
+	<key>manageAppVersionAndBuildNumber</key><false/>
+$team_entry
+$cert_entry
+	<key>provisioningProfiles</key>
+	<dict>
+		<key>${bundle_id}</key><string>${BEAM_APP_PROFILE}</string>
+		<key>${bundle_id}.share</key><string>${BEAM_SHARE_PROFILE}</string>
+	</dict>
+</dict>
+</plist>
+EOF
+    xcodebuild -exportArchive -archivePath "$archive_path" -exportOptionsPlist "$export_plist" \
+      ${auth[@]+"${auth[@]}"}
+  else
+    cat >"$export_plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -84,7 +131,8 @@ $team_entry
 </dict>
 </plist>
 EOF
-  xcodebuild -exportArchive -archivePath "$archive_path" -exportOptionsPlist "$export_plist" \
-    -allowProvisioningUpdates ${auth[@]+"${auth[@]}"}
+    xcodebuild -exportArchive -archivePath "$archive_path" -exportOptionsPlist "$export_plist" \
+      -allowProvisioningUpdates ${auth[@]+"${auth[@]}"}
+  fi
   echo "uploaded build $build_number to App Store Connect"
 fi

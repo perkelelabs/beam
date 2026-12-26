@@ -8,4 +8,10 @@ BEAM_BUNDLE_ID = com.perkelelabs.beam
 BEAM_DISPLAY_NAME = Beam
 BEAM_APP_GROUP = group.$(BEAM_BUNDLE_ID)
 
+// Optional manual signing overrides (used by ios/scripts/testflight.sh when profile UUIDs are provided).
+BEAM_CODE_SIGN_STYLE = Automatic
+BEAM_CODE_SIGN_IDENTITY =
+BEAM_APP_PROFILE =
+BEAM_SHARE_PROFILE =
+
 #include? "Local.xcconfig"
