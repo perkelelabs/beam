@@ -338,7 +338,13 @@ fn cmd_send(args: &[String]) -> Result<(), String> {
             .unwrap_or(&public_base_url);
         println!("Queued: {} -> {url}", canon.display());
     }
-    println!("Open Beam or {public_base_url}/ on your iPhone to download.");
+    if cfg.public_url.is_some() {
+        println!(
+            "Open the Beam app or {public_base_url}/?token={token} on your iPhone to download."
+        );
+    } else {
+        println!("Open Beam or {public_base_url}/ on your iPhone to download.");
+    }
     Ok(())
 }
 
@@ -396,6 +402,7 @@ fn cmd_setup(args: &[String]) -> Result<(), String> {
     }
 
     let (cfg, token, host_label, public_base_url) = resolve_runtime(AppConfig::load_default())?;
+    let pair_qr = pair_qr || cfg.public_url.is_some();
     let web_url = format!("{public_base_url}/");
     let beam_url = format!("{public_base_url}/beam/{token}");
     let qr_payload = if pair_qr {
@@ -426,7 +433,14 @@ fn cmd_setup(args: &[String]) -> Result<(), String> {
         println!("   {web_url}\n");
     }
     print!("{}", qr.render_terminal_utf8());
-    println!("\n   Tip: run 'beam setup --pair-qr' if pairing without Tailscale user headers.");
+    if cfg.public_url.is_some() {
+        println!(
+            "\n   Note: public_url is set, so --pair-qr is enabled by default (bare HTTP needs a token)."
+        );
+        println!("   Safari URL: {public_base_url}/?token={token}");
+    } else {
+        println!("\n   Tip: run 'beam setup --pair-qr' if pairing without Tailscale user headers.");
+    }
     println!("\n2. Native Beam iOS App + Share Sheet:");
     println!("   - Build and install ios/ from Xcode on your Mac (see ios/README.md)");
     println!("   - Scan the QR code above in Beam -> Settings");

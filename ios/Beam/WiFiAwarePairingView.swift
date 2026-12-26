@@ -115,7 +115,7 @@ private struct WiFiAwareSettingsSection26: View {
         } header: {
             Text("Wi-Fi Aware (Offline P2P)")
         } footer: {
-            Text("When paired, Beam tries direct Wi-Fi Aware first when your Linux host is nearby and falls back to Tailscale automatically.")
+            Text("When paired, Beam tries direct Wi-Fi Aware first when your Linux host is nearby and falls back to your paired network address automatically.")
         }
         .task {
             guard WACapabilities.supportedFeatures.contains(.wifiAware) else { return }

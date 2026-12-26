@@ -37,6 +37,19 @@ Requires Xcode and XcodeGen (`brew install xcodegen`). `Beam.xcodeproj` is gener
 4. Select your iPhone as the run destination and press **Run**.
    - **Signing note:** `Beam` and `BeamShare` share paired host settings through an App Group (`group.$(BEAM_BUNDLE_ID)`). Provisioning an App Group on a physical iPhone requires a paid Apple Developer account. On a free Personal Team, Xcode will refuse the App Group entitlement until you remove it or use a paid team.
 5. On the iPhone:
-   - Make sure Tailscale is enabled.
-   - Open **Beam**, tap **Scan QR Code**, and scan the QR code printed by `beam setup` on Linux (or `beam setup --pair-qr` to embed the token directly).
+   - Make sure Tailscale or WireGuard is enabled.
+   - Open **Beam**, tap **Scan QR Code**, and scan the QR code printed by `beam setup` on Linux (or `beam setup --pair-qr` to embed the token directly; enabled automatically when `public_url` is set for WireGuard HTTP).
+   - Direct HTTP is allowed for local/WireGuard IP literals (via `NSAllowsLocalNetworking`) and `*.wg` domains (via `NSExceptionDomains`).
    - In Photos, Safari, or Files, tap **Share** and choose **Beam** (tap **More** -> **Edit** the first time to pin it to your Favorites).
+
+## TestFlight
+
+Use `ios/scripts/testflight.sh` on macOS with Xcode and XcodeGen installed:
+
+```sh
+./ios/scripts/testflight.sh check     # unsigned Release device build and bundle checks
+./ios/scripts/testflight.sh archive   # signed Release archive -> ios/build/Beam.xcarchive
+./ios/scripts/testflight.sh upload    # archive and upload to App Store Connect / TestFlight
+```
+
+Set `BEAM_TEAM_ID`, `BEAM_BUNDLE_ID`, and `BUILD_NUMBER` as needed. For non-interactive signing and upload, set `ASC_KEY_PATH`, `ASC_KEY_ID`, and `ASC_ISSUER_ID` to an App Store Connect API team key.

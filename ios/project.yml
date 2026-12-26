@@ -27,6 +27,8 @@ targets:
     sources:
       - Beam
       - Shared
+      - path: Shared/PrivacyInfo.xcprivacy
+        buildPhase: resources
     dependencies:
       - target: BeamShare
         embed: true
@@ -56,8 +58,13 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         ITSAppUsesNonExemptEncryption: false
         NSCameraUsageDescription: Scans the QR code printed by beam setup to pair your Linux host.
+        NSLocalNetworkUsageDescription: Beam connects to your nearby Linux host over Wi-Fi Aware or local network.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+          NSExceptionDomains:
+            wg:
+              NSIncludesSubdomains: true
+              NSExceptionAllowsInsecureHTTPLoads: true
         CFBundleURLTypes:
           - CFBundleURLName: com.perkelelabs.beam.pair
             CFBundleURLSchemes:
@@ -77,6 +84,8 @@ targets:
     sources:
       - BeamShare
       - Shared
+      - path: Shared/PrivacyInfo.xcprivacy
+        buildPhase: resources
     entitlements:
       path: BeamShare/BeamShare.entitlements
       properties:
@@ -96,6 +105,10 @@ targets:
             Subscribable: {}
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+          NSExceptionDomains:
+            wg:
+              NSIncludesSubdomains: true
+              NSExceptionAllowsInsecureHTTPLoads: true
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController

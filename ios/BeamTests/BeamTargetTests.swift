@@ -64,4 +64,34 @@ final class BeamTargetTests: XCTestCase {
         XCTAssertEqual(roundTrip.wifiAwareDeviceName, "Linux Box")
         XCTAssertFalse(roundTrip.preferWiFiAware)
     }
+
+    func testParsesWireGuardHTTPPairingURLs() throws {
+        let ipInput = try BeamTarget.parsePairingInput("http://10.99.0.2:8771")
+        XCTAssertEqual(ipInput.baseURL.absoluteString, "http://10.99.0.2:8771")
+        XCTAssertNil(ipInput.token)
+
+        let wgHostInput = try BeamTarget.parsePairingInput("http://x.wg:8771")
+        XCTAssertEqual(wgHostInput.baseURL.absoluteString, "http://x.wg:8771")
+        XCTAssertNil(wgHostInput.token)
+
+        let queryInput = try BeamTarget.parsePairingInput("http://10.99.0.2:8771/?token=tok123")
+        XCTAssertEqual(queryInput.baseURL.absoluteString, "http://10.99.0.2:8771")
+        XCTAssertEqual(queryInput.token, "tok123")
+
+        let deepLink = try BeamTarget.parsePairingInput("beam://pair?url=http%3A%2F%2F10.99.0.2%3A8771&token=tok123&name=x")
+        XCTAssertEqual(deepLink.baseURL.absoluteString, "http://10.99.0.2:8771")
+        XCTAssertEqual(deepLink.token, "tok123")
+        XCTAssertEqual(deepLink.name, "x")
+    }
+
+    func testNetworkTransportClassification() {
+        let ts = BeamTarget(name: "box", baseURL: URL(string: "https://box.example.ts.net:8771")!, token: "tok")
+        XCTAssertEqual(BeamTransportRouter.networkTransport(for: ts), .tailscale)
+
+        let wgIP = BeamTarget(name: "x", baseURL: URL(string: "http://10.99.0.2:8771")!, token: "tok")
+        XCTAssertEqual(BeamTransportRouter.networkTransport(for: wgIP), .direct)
+
+        let wgDNS = BeamTarget(name: "x", baseURL: URL(string: "http://x.wg:8771")!, token: "tok")
+        XCTAssertEqual(BeamTransportRouter.networkTransport(for: wgDNS), .direct)
+    }
 }

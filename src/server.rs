@@ -129,10 +129,14 @@ impl Drop for ConnGuard<'_> {
 fn handle_connection(stream: TcpStream, ctx: &ServerContext) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(120)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(60)));
-    let peer_is_loopback = stream
-        .peer_addr()
-        .map(|addr| addr.ip().is_loopback())
-        .unwrap_or(false);
+    let peer_ip = stream.peer_addr().ok().map(|addr| addr.ip());
+    let local_ip = stream.local_addr().ok().map(|addr| addr.ip());
+    let peer_is_loopback = peer_ip.map(|ip| ip.is_loopback()).unwrap_or(false);
+    let peer_is_local = match (peer_ip, local_ip) {
+        (Some(peer), Some(local)) => is_local_outbox_peer(peer, local),
+        (Some(peer), None) => peer.is_loopback(),
+        _ => false,
+    };
 
     let Ok(mut writer) = stream.try_clone() else {
         return;
@@ -327,7 +331,7 @@ fn handle_connection(stream: TcpStream, ctx: &ServerContext) {
             handle_text_drop(&head, &mut reader, &mut writer, ctx, &identity);
         }
         ("POST", "/api/outbox") => {
-            handle_outbox_add(&head, &mut reader, &mut writer, ctx);
+            handle_outbox_add(&head, &mut reader, &mut writer, ctx, peer_is_local);
         }
         ("DELETE", p) if p.starts_with("/api/outbox/") => {
             let id = p["/api/outbox/".len()..].to_string();
@@ -805,14 +809,20 @@ fn handle_text_drop(
     let _ = write_json_response(writer, 200, "OK", &body);
 }
 
+fn is_local_outbox_peer(peer_ip: std::net::IpAddr, local_ip: std::net::IpAddr) -> bool {
+    peer_ip.is_loopback() || peer_ip == local_ip
+}
+
 fn handle_outbox_add(
     head: &HttpRequestHead,
     reader: &mut BufReader<TcpStream>,
     writer: &mut TcpStream,
     ctx: &ServerContext,
+    peer_is_local: bool,
 ) {
-    // Only allow local CLI (no Tailscale/reverse-proxy headers) to register local paths into outbox.
-    if head.header("tailscale-user-login").is_some()
+    // Only allow local CLI (local peer and no Tailscale/reverse-proxy headers) to register local paths into outbox.
+    if !peer_is_local
+        || head.header("tailscale-user-login").is_some()
         || head.header("x-forwarded-for").is_some()
         || head.header("tailscale-caps").is_some()
     {
@@ -1319,5 +1329,18 @@ mod tests {
     fn formats_utc_timestamp() {
         assert_eq!(format_timestamp(0), "1970-01-01_00-00-00");
         assert_eq!(format_timestamp(1796597847), "2026-12-06_22-57-27");
+    }
+
+    #[test]
+    fn outbox_peer_must_be_local_or_loopback() {
+        use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+        let wg_local = IpAddr::V4(Ipv4Addr::new(10, 99, 0, 2));
+        let wg_remote = IpAddr::V4(Ipv4Addr::new(10, 99, 0, 3));
+        let loopback = IpAddr::V4(Ipv4Addr::LOCALHOST);
+        let loopback_v6 = IpAddr::V6(Ipv6Addr::LOCALHOST);
+        assert!(is_local_outbox_peer(loopback, wg_local));
+        assert!(is_local_outbox_peer(loopback_v6, wg_local));
+        assert!(is_local_outbox_peer(wg_local, wg_local));
+        assert!(!is_local_outbox_peer(wg_remote, wg_local));
     }
 }

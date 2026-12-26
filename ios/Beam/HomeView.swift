@@ -307,17 +307,17 @@ struct ManualPairSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("https://host.tailnet.ts.net:8771", text: $url)
+                    TextField("https://host.ts.net:8771 or http://x.wg:8771", text: $url)
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    SecureField("Token (optional over Tailscale)", text: $token)
+                    SecureField("Token (required for WireGuard HTTP)", text: $token)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                 } header: {
                     Text("Beam Host")
                 } footer: {
-                    Text("Leave the token empty to auto-pair over Tailscale, or paste the token from 'beam token'.")
+                    Text("Leave the token empty to auto-pair over Tailscale HTTPS. For WireGuard HTTP, paste the token from 'beam token' or scan 'beam setup --pair-qr'.")
                 }
 
                 if let errorMessage {

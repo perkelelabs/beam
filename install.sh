@@ -35,9 +35,22 @@ systemctl --user daemon-reload
 systemctl --user enable --now beam.service
 systemctl --user restart beam.service
 
-if command -v tailscale >/dev/null 2>&1; then
+CONFIG_TOML="${XDG_CONFIG_HOME:-$HOME/.config}/beam/config.toml"
+USES_CUSTOM_ENDPOINT=0
+if [[ -f "$CONFIG_TOML" ]]; then
+    if grep -Eq '^[[:space:]]*public_url[[:space:]]*=[[:space:]]*"[^"]+"' "$CONFIG_TOML"; then
+        USES_CUSTOM_ENDPOINT=1
+    elif grep -Eq '^[[:space:]]*bind[[:space:]]*=[[:space:]]*"[^"]+"' "$CONFIG_TOML" && \
+         ! grep -Eq '^[[:space:]]*bind[[:space:]]*=[[:space:]]*"(127\.0\.0\.1|localhost|::1)"' "$CONFIG_TOML"; then
+        USES_CUSTOM_ENDPOINT=1
+    fi
+fi
+
+if [[ "$USES_CUSTOM_ENDPOINT" -eq 0 ]] && command -v tailscale >/dev/null 2>&1; then
     echo "==> Exposing tailnet-only HTTPS endpoint via Tailscale Serve (:${PORT})..."
     tailscale serve --bg --https="${PORT}" "http://127.0.0.1:${PORT}"
+else
+    echo "==> Skipping Tailscale Serve (custom public_url or non-loopback bind configured)."
 fi
 
 echo ""

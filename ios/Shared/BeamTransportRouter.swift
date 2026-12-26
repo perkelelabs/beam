@@ -3,10 +3,18 @@ import Foundation
 enum BeamTransportUsed: String, Sendable, Equatable {
     case wifiAware = "Wi-Fi Aware"
     case tailscale = "Tailscale"
+    case direct = "Direct"
 }
 
-/// Automatically selects Wi-Fi Aware (offline P2P) or Tailscale HTTPS with transparent fallback.
+/// Automatically selects Wi-Fi Aware (offline P2P) or HTTP/HTTPS with transparent fallback.
 enum BeamTransportRouter {
+    static func networkTransport(for target: BeamTarget) -> BeamTransportUsed {
+        if target.baseURL.host?.lowercased().hasSuffix(".ts.net") == true {
+            return .tailscale
+        }
+        return .direct
+    }
+
     static func uploadFiles(
         _ files: [MultipartFilePart],
         to target: BeamTarget,
@@ -14,6 +22,7 @@ enum BeamTransportRouter {
         onProgress: (@Sendable (BeamUploadProgress) -> Void)? = nil
     ) async throws -> (BeamUploadResponse, BeamTransportUsed) {
         let canTryWiFiAware = target.wifiAwareDeviceID != nil && WiFiAwareTransport.isSupportedOnDevice
+        let fallbackTransport = networkTransport(for: target)
 
         if canTryWiFiAware && target.preferWiFiAware {
             #if canImport(WiFiAware)
@@ -28,17 +37,17 @@ enum BeamTransportRouter {
                 } catch is CancellationError {
                     throw CancellationError()
                 } catch {
-                    // Fall back seamlessly to Tailscale HTTPS.
+                    // Fall back seamlessly to HTTP/HTTPS.
                 }
             }
             #endif
             let res = try await client.uploadFiles(files, to: target, onProgress: onProgress)
-            return (res, .tailscale)
+            return (res, fallbackTransport)
         }
 
         do {
             let res = try await client.uploadFiles(files, to: target, onProgress: onProgress)
-            return (res, .tailscale)
+            return (res, fallbackTransport)
         } catch is CancellationError {
             throw CancellationError()
         } catch {
@@ -64,6 +73,7 @@ enum BeamTransportRouter {
         client: BeamClient
     ) async throws -> (BeamUploadResponse, BeamTransportUsed) {
         let canTryWiFiAware = target.wifiAwareDeviceID != nil && WiFiAwareTransport.isSupportedOnDevice
+        let fallbackTransport = networkTransport(for: target)
 
         if canTryWiFiAware && target.preferWiFiAware {
             #if canImport(WiFiAware)
@@ -74,17 +84,17 @@ enum BeamTransportRouter {
                 } catch is CancellationError {
                     throw CancellationError()
                 } catch {
-                    // Fall back seamlessly to Tailscale HTTPS.
+                    // Fall back seamlessly to HTTP/HTTPS.
                 }
             }
             #endif
             let res = try await client.sendText(text, to: target)
-            return (res, .tailscale)
+            return (res, fallbackTransport)
         }
 
         do {
             let res = try await client.sendText(text, to: target)
-            return (res, .tailscale)
+            return (res, fallbackTransport)
         } catch is CancellationError {
             throw CancellationError()
         } catch {
