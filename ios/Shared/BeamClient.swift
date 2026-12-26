@@ -157,6 +157,7 @@ final class BeamClient: Sendable {
         let url = endpoint(baseURL, path: "/api/status")
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
+        request.timeoutInterval = 8
         if let token, !token.isEmpty {
             request.setValue(token, forHTTPHeaderField: "X-Beam-Token")
         }

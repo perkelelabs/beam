@@ -77,17 +77,29 @@ final class BeamModel {
         isPairing = true
         defer { isPairing = false }
 
+        var parsedURL: URL?
         do {
             var input = try BeamTarget.parsePairingInput(rawInput)
             if let override = tokenOverride?.trimmingCharacters(in: .whitespacesAndNewlines), !override.isEmpty {
                 input = BeamPairingInput(baseURL: input.baseURL, token: override, name: input.name)
             }
+            parsedURL = input.baseURL
             let target = try await client.pair(input: input)
             store.upsert(target, makeDefault: true)
             await refresh()
             return true
-        } catch {
+        } catch let error as BeamClientError {
             pairingError = error.localizedDescription
+            return false
+        } catch let error as BeamPairingError {
+            pairingError = error.localizedDescription
+            return false
+        } catch {
+            if let parsedURL {
+                pairingError = "Could not reach \(parsedURL.absoluteString): \(error.localizedDescription)"
+            } else {
+                pairingError = error.localizedDescription
+            }
             return false
         }
     }

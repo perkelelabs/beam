@@ -43,7 +43,11 @@ struct HomeView: View {
                 SettingsView()
             }
             .sheet(isPresented: $bindableModel.showingScanner) {
-                QRScannerView { scanned in
+                QRScannerView(
+                    isPairing: model.isPairing,
+                    errorMessage: model.pairingError,
+                    onClearError: { model.pairingError = nil }
+                ) { scanned in
                     Task {
                         let ok = await model.pair(rawInput: scanned)
                         if ok {
@@ -118,6 +122,7 @@ struct HomeView: View {
             }
             Divider()
             Button {
+                model.pairingError = nil
                 model.showingScanner = true
             } label: {
                 Label("Add Host via QR", systemImage: "qrcode.viewfinder")
